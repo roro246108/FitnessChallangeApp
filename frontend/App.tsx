@@ -7,7 +7,8 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-
+import { useEffect } from 'react';
+import { supabase } from './src/services/supabase/supabaseClient';
 import FriendsScreen from './src/screens/FriendsScreen';
 import BrowseChallengesScreen from './src/screens/BrowseChallengesScreen';
 import MyChallengesScreen from './src/screens/MyChallengesScreen';
@@ -44,7 +45,35 @@ const ADMIN_SCREENS = new Set([
   'Manage Users & Reports',
 ]);
 
+
+
 function AppContent() {
+
+// test database connection
+
+  useEffect(() => {
+    async function testSupabaseConnection() {
+      try {
+        const { data, error } = await supabase
+          .from('users')
+          .select('*')
+          .limit(1);
+
+        if (error) {
+          console.log('Supabase query error:', error.message);
+        } else {
+          console.log('Supabase connected successfully!', data);
+        }
+      } catch (error) {
+        console.log('Connection failed:', error);
+      }
+    }
+
+    testSupabaseConnection();
+  }, []);
+
+
+
   // 1. Authentication and app state
   const home = useHomeViewModel();
   const { colors, isDark, toggleTheme } = useTheme();
