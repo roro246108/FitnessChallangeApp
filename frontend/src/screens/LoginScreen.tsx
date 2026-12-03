@@ -15,32 +15,53 @@ import BrandHeader from '../components/BrandHeader';
 import type { AuthResult } from '../viewmodels/AuthViewModel';
 
 interface LoginScreenProps {
-  onLogin: (email: string, password: string) => AuthResult;
+  onLogin: (email: string, password: string) => Promise<AuthResult>;
   onRegister: () => void;
-  onForgotPassword: () => string;
+  onForgotPassword: () => void;
+  onGoogleSignIn: () => Promise<AuthResult>;
+  isSubmitting: boolean;
+  initialMessage?: string;
+  initialMessageIsError?: boolean;
 }
 
 export default function LoginScreen({
   onLogin,
   onRegister,
   onForgotPassword,
+  onGoogleSignIn,
+  isSubmitting,
+  initialMessage = '',
+  initialMessageIsError = true,
 }: LoginScreenProps) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
   const [messageIsError, setMessageIsError] = useState(true);
+  const displayedMessage = message || initialMessage;
+  const displayedMessageIsError = message
+    ? messageIsError
+    : initialMessageIsError;
 
-  const handleLogin = () => {
-    const result = onLogin(email, password);
-
+  const handleLogin = async () => {
+    if (isSubmitting) return;
+    const result = await onLogin(email, password);
+    if (result.success) return;
     setMessage(result.message);
     setMessageIsError(!result.success);
   };
 
   const handleForgotPassword = () => {
-    setMessage(onForgotPassword());
-    setMessageIsError(false);
+    setMessage('');
+    onForgotPassword();
+  };
+
+  const handleGoogleSignIn = async (): Promise<void> => {
+    if (isSubmitting) return;
+    const result = await onGoogleSignIn();
+    if (result.success) return;
+    setMessage(result.message);
+    setMessageIsError(true);
   };
 
   return (
@@ -113,14 +134,14 @@ export default function LoginScreen({
             <Text style={styles.forgotText}>Forgot password?</Text>
           </TouchableOpacity>
 
-          {message ? (
+          {displayedMessage ? (
             <Text
               style={[
                 styles.message,
-                { color: messageIsError ? '#D9435F' : '#36834A' },
+                { color: displayedMessageIsError ? '#D9435F' : '#36834A' },
               ]}
             >
-              {message}
+              {displayedMessage}
             </Text>
           ) : null}
 
@@ -128,8 +149,12 @@ export default function LoginScreen({
             activeOpacity={0.85}
             style={styles.primaryButton}
             onPress={handleLogin}
+            disabled={isSubmitting}
+            accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
           >
-            <Text style={styles.primaryButtonText}>Log In</Text>
+            <Text style={styles.primaryButtonText}>
+              {isSubmitting ? 'Signing in...' : 'Log In'}
+            </Text>
             <Text style={styles.arrow}>→</Text>
           </TouchableOpacity>
 
@@ -141,12 +166,12 @@ export default function LoginScreen({
 
           <TouchableOpacity
             style={styles.googleButton}
-            onPress={() =>
-              setMessage('Google sign-in is not available in demo mode.')
-            }
+            onPress={() => void handleGoogleSignIn()}
+            disabled={isSubmitting}
+            accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
           >
             <Text style={styles.googleG}>G</Text>
-            <Text style={styles.googleText}>Continue with Google</Text>
+            <Text style={styles.googleText}>{isSubmitting ? 'Connecting...' : 'Continue with Google'}</Text>
           </TouchableOpacity>
 
           <View style={styles.footer}>

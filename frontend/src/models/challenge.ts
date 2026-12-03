@@ -1,5 +1,4 @@
 import { IoniconName } from './icons';
-import type { ChallengeCategory } from './ActivityModel';
 
 export type ChallengeTab = 'Rules' | 'Details' | 'Rewards';
 
@@ -10,7 +9,7 @@ export interface InfoItem {
 }
 
 export interface Challenge {
-  category: ChallengeCategory;
+  category: string;
   title: string;
   durationDays: number;
   level: string;

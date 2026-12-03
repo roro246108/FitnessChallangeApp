@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { mockChallenge } from '../data/mockChallenge';
 import {
   saveChallengeProgress,
@@ -6,6 +6,11 @@ import {
 } from '../data/challengeProgress';
 import { getChallenges } from '../models/ActivityModel';
 import { ChallengeTab } from '../models/challenge';
+import type { Challenge } from '../models/challenge';
+import {
+  getChallengeByIdFromDatabase,
+  type ChallengeRecord,
+} from '../repositories/challengeRepository';
 
 
 export type DetailsTab = ChallengeTab | 'Community';
@@ -18,6 +23,49 @@ export function useChallengeViewModel(challengeId?: string) {
   const [joined, setJoined] = useState(false);
   const [days, setDays] = useState<number[]>([]);
   const [ready, setReady] = useState(false);
+  const [databaseChallenge, setDatabaseChallenge] =
+    useState<ChallengeRecord | null>(null);
+  const [challengeLoading, setChallengeLoading] = useState(() =>
+    Boolean(challengeId && !getChallenges().some((item) => item.id === challengeId)),
+  );
+  const [challengeError, setChallengeError] = useState<string | null>(null);
+
+  const mockSelection = useMemo(
+    () => getChallenges().find((item) => item.id === challengeId),
+    [challengeId],
+  );
+
+  const loadChallenge = useCallback(async () => {
+    if (!challengeId || mockSelection) {
+      setDatabaseChallenge(null);
+      setChallengeError(null);
+      setChallengeLoading(false);
+      return;
+    }
+
+    setChallengeLoading(true);
+    setChallengeError(null);
+    try {
+      const record = await getChallengeByIdFromDatabase(challengeId);
+      if (!record) {
+        setDatabaseChallenge(null);
+        setChallengeError('This challenge could not be found.');
+      } else {
+        setDatabaseChallenge(record);
+      }
+    } catch (error) {
+      console.error('Failed to load challenge details:', error);
+      setDatabaseChallenge(null);
+      setChallengeError('We could not load this challenge. Check your connection and try again.');
+    } finally {
+      setChallengeLoading(false);
+    }
+  }, [challengeId, mockSelection]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => void loadChallenge(), 0);
+    return () => clearTimeout(timer);
+  }, [loadChallenge]);
 
   // load what was saved for this challenge
   useEffect(() => {
@@ -66,10 +114,53 @@ export function useChallengeViewModel(challengeId?: string) {
   const toggleDay = (day: number) =>
     setDays((cur) => (cur.includes(day) ? cur.filter((d) => d !== day) : [...cur, day]));
 
-  // the tapped challenge, with the remaining details (rules, rewards...) taken from the mock
-  const challenge = useMemo(() => {
-    const selected = getChallenges().find((c) => c.id === challengeId);
-    if (!selected) return mockChallenge;
+  // Demo IDs retain their existing mock content. Database IDs use database fields.
+  const challenge = useMemo<Challenge | null>(() => {
+    if (databaseChallenge) {
+      const durationDays = databaseChallenge.duration_days;
+      const goalValue = Number(databaseChallenge.goal_value);
+      const target = `${goalValue} ${databaseChallenge.goal_unit}`;
+      const reward = `${databaseChallenge.reward_points} pts`;
+      const today = new Date();
+      const end = new Date(`${databaseChallenge.end_date}T23:59:59`);
+      const remaining = Math.max(0, end.getTime() - today.getTime());
+      const elapsed = Math.max(0, today.getTime() - new Date(`${databaseChallenge.start_date}T00:00:00`).getTime());
+      const elapsedDays = Math.min(durationDays, Math.floor(elapsed / 86_400_000));
+      const rules = databaseChallenge.rules
+        .split(/\r?\n/)
+        .map((rule) => rule.trim())
+        .filter(Boolean);
+
+      return {
+        ...mockChallenge,
+        category: databaseChallenge.category,
+        title: databaseChallenge.title,
+        durationDays,
+        level: 'All levels',
+        participants: 0,
+        description: databaseChallenge.description,
+        endsIn: {
+          days: Math.floor(remaining / 86_400_000),
+          hours: Math.floor((remaining % 86_400_000) / 3_600_000),
+          minutes: Math.floor((remaining % 3_600_000) / 60_000),
+        },
+        elapsedDays,
+        target,
+        reward,
+        rules: rules.length > 0 ? rules : [databaseChallenge.description],
+        details: [
+          { icon: 'calendar-outline', title: 'Duration', subtitle: `${durationDays} days` },
+          { icon: 'speedometer-outline', title: 'Daily target', subtitle: target },
+          { icon: 'trophy-outline', title: 'Reward', subtitle: reward },
+        ],
+        rewards: [
+          { icon: 'trophy-outline', title: 'Challenge reward', subtitle: reward },
+        ],
+      };
+    }
+
+    const selected = mockSelection;
+    if (!selected) return challengeLoading || challengeError ? null : mockChallenge;
 
     const participantLabel = selected.participants.trim().toUpperCase();
     const participantValue = Number.parseFloat(participantLabel);
@@ -137,7 +228,18 @@ export function useChallengeViewModel(challengeId?: string) {
         },
       ],
     } as typeof mockChallenge;
-  }, [challengeId]);
+  }, [challengeError, challengeLoading, databaseChallenge, mockSelection]);
 
-  return { challenge, joined, toggleJoin, tab, setTab, days, toggleDay };
+  return {
+    challenge,
+    challengeLoading,
+    challengeError,
+    loadChallenge,
+    joined,
+    toggleJoin,
+    tab,
+    setTab,
+    days,
+    toggleDay,
+  };
 }

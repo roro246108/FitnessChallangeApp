@@ -1,28 +1,56 @@
 
-import { useMemo, useState } from 'react';
-import { getChallenges } from '../models/ActivityModel';
-import type {
-  Challenge,
-  ChallengeCategory as ChallengeType,
-} from '../models/ActivityModel';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 
-export type ChallengeCategory = 'All' | ChallengeType;
+import { getChallengesFromDatabase } from '../repositories/challengeRepository';
+import type { ChallengeRecord } from '../repositories/challengeRepository';
+
+export type ChallengeCategory = 'All' | string;
 
 export default function useBrowseChallengesViewModel() {
-  const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] =
     useState<ChallengeCategory>('All');
 
-  const categories: ChallengeCategory[] = [
-    'All',
-    'Steps',
-    'Cardio',
-    'Strength',
-    'Flexibility',
-  ];
+  const [allChallenges, setAllChallenges] = useState<ChallengeRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const challenges = useMemo<Challenge[]>(() => {
-    const allChallenges = getChallenges();
+  // Fetch real challenges from Supabase
+  const loadChallenges = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const data = await getChallengesFromDatabase();
+      setAllChallenges(data);
+    } catch (err) {
+      console.error('Failed to load challenges:', err);
+      setError('We could not load challenges. Check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  // Fetch challenges when the screen opens
+  useEffect(() => {
+    const loadTimer = setTimeout(() => {
+      void loadChallenges();
+    }, 0);
+
+    return () => clearTimeout(loadTimer);
+  }, [loadChallenges]);
+
+  // Get categories dynamically from the database
+  const categories = useMemo<ChallengeCategory[]>(() => {
+    const uniqueCategories = [
+      ...new Set(allChallenges.map((challenge) => challenge.category)),
+    ];
+
+    return ['All', ...uniqueCategories];
+  }, [allChallenges]);
+
+  // Search and filter real database records
+  const challenges = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
     return allChallenges.filter((challenge) => {
@@ -37,8 +65,9 @@ export default function useBrowseChallengesViewModel() {
 
       return matchesCategory && matchesSearch;
     });
-  }, [searchQuery, selectedCategory]);
+  }, [allChallenges, searchQuery, selectedCategory]);
 
+  // Return ViewModel data and functions
   return {
     categories,
     searchQuery,
@@ -46,5 +75,8 @@ export default function useBrowseChallengesViewModel() {
     selectedCategory,
     setSelectedCategory,
     challenges,
+    loading,
+    error,
+    loadChallenges,
   };
 }

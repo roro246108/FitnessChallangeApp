@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -7,8 +7,6 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useEffect } from 'react';
-import { supabase } from './src/services/supabase/supabaseClient';
 import FriendsScreen from './src/screens/FriendsScreen';
 import BrowseChallengesScreen from './src/screens/BrowseChallengesScreen';
 import MyChallengesScreen from './src/screens/MyChallengesScreen';
@@ -22,6 +20,8 @@ import UploadEvidenceScreen from './src/screens/UploadEvidenceScreen';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
+import ForgotPasswordScreen from './src/screens/ForgotPasswordScreen';
+import ResetPasswordScreen from './src/screens/ResetPasswordScreen';
 import BrandHeader from './src/components/BrandHeader';
 
 import AdminDashboard from './src/screens/AdminDashboard';
@@ -36,7 +36,6 @@ import useFriendsViewModel from './src/viewmodels/FriendsViewModel';
 import useHomeViewModel from './src/viewmodels/HomeViewModel';
 
 import type { AuthResult } from './src/viewmodels/AuthViewModel';
-import { isAdminEmail } from './src/models/AuthModel';
 import { ThemeProvider, useTheme } from './src/theme/useTheme';
 
 const ADMIN_SCREENS = new Set([
@@ -48,39 +47,11 @@ const ADMIN_SCREENS = new Set([
 
 
 function AppContent() {
-
-// test database connection
-
-  useEffect(() => {
-    async function testSupabaseConnection() {
-      try {
-        const { data, error } = await supabase
-          .from('users')
-          .select('*')
-          .limit(1);
-
-        if (error) {
-          console.log('Supabase query error:', error.message);
-        } else {
-          console.log('Supabase connected successfully!', data);
-        }
-      } catch (error) {
-        console.log('Connection failed:', error);
-      }
-    }
-
-    testSupabaseConnection();
-  }, []);
-
-
-
   // 1. Authentication and app state
   const home = useHomeViewModel();
   const { colors, isDark, toggleTheme } = useTheme();
   const auth = useAuthViewModel();
-  const isAdmin = auth.currentUser
-    ? isAdminEmail(auth.currentUser.email)
-    : false;
+  const isAdmin = auth.currentUser?.isAdmin ?? false;
 
   const navigateTo = (screen: string): void => {
     if (!isAdmin && ADMIN_SCREENS.has(screen)) {
@@ -101,6 +72,17 @@ function AppContent() {
   const adminVm = useAdminViewModel();
 
   const profileVm = useProfileViewModel(vm.activity);
+  const syncedAuthUserId = useRef<string | null>(null);
+
+  useEffect(() => {
+    const user = auth.currentUser;
+    if (!user || syncedAuthUserId.current === user.id) return;
+    syncedAuthUserId.current = user.id;
+    profileVm.setAccountIdentity(user.name, user.email);
+    if (user.isAdmin) {
+      home.navigateTo('Admin Dashboard');
+    }
+  }, [auth.currentUser, home, profileVm]);
 
   const friendsVm = useFriendsViewModel(
     profileVm.profile.username
@@ -126,7 +108,10 @@ function AppContent() {
     auth.currentUser?.name ?? profileVm.profile.fullName
   ).trim().split(/\s+/)[0] || 'there';
 
-  const handleAuthentication = (result: AuthResult): AuthResult => {
+  const handleAuthentication = async (
+    operation: Promise<AuthResult>,
+  ): Promise<AuthResult> => {
+    const result = await operation;
     if (result.success && result.identity) {
       profileVm.setAccountIdentity(result.identity.name, result.identity.email);
       home.navigateTo(
@@ -147,6 +132,16 @@ function AppContent() {
     vm: adminVm,
   };
 
+  if (auth.isRestoring) {
+    return (
+      <View style={[styles.placeholder, { backgroundColor: colors.background }]}>
+        <Text style={[styles.subtitle, { color: colors.muted, textAlign: 'center' }]}>
+          Restoring your session...
+        </Text>
+      </View>
+    );
+  }
+
   // 5. Authentication screens
   if (auth.authScreen === 'Onboarding') {
     return <OnboardingScreen onGetStarted={auth.showLogin} />;
@@ -158,8 +153,12 @@ function AppContent() {
         onLogin={(email, password) =>
           handleAuthentication(auth.login(email, password))
         }
+        onGoogleSignIn={() => handleAuthentication(auth.signInWithGoogle())}
         onRegister={auth.showRegister}
         onForgotPassword={auth.forgotPassword}
+        isSubmitting={auth.isSubmitting}
+        initialMessage={auth.authNotice}
+        initialMessageIsError={auth.authNoticeIsError}
       />
     );
   }
@@ -173,6 +172,28 @@ function AppContent() {
           )
         }
         onLogin={auth.showLogin}
+        isSubmitting={auth.isSubmitting}
+      />
+    );
+  }
+
+  if (auth.authScreen === 'ForgotPassword') {
+    return (
+      <ForgotPasswordScreen
+        onSubmit={auth.requestPasswordReset}
+        onBackToLogin={auth.showLogin}
+        isSubmitting={auth.isSubmitting}
+      />
+    );
+  }
+
+  if (auth.authScreen === 'ResetPassword') {
+    return (
+      <ResetPasswordScreen
+        onSubmit={auth.resetPassword}
+        onBackToLogin={auth.showLogin}
+        isSubmitting={auth.isSubmitting}
+        errorMessage={auth.authNoticeIsError ? auth.authNotice : ''}
       />
     );
   }
@@ -307,6 +328,7 @@ function AppContent() {
         onBack={vm.goBack}
         onNavigate={vm.navigateTo}
         onToggleTheme={vm.toggleTheme}
+        onLogout={auth.logout}
       />
     );
   }

@@ -20,13 +20,15 @@ interface RegisterScreenProps {
     email: string,
     password: string,
     confirmPassword: string
-  ) => AuthResult;
+  ) => Promise<AuthResult>;
   onLogin: () => void;
+  isSubmitting: boolean;
 }
 
 export default function RegisterScreen({
   onRegister,
   onLogin,
+  isSubmitting,
 }: RegisterScreenProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -39,20 +41,22 @@ export default function RegisterScreen({
   const [message, setMessage] = useState('');
   const [messageIsError, setMessageIsError] = useState(true);
 
-  const handleRegister = () => {
+  const handleRegister = async () => {
+    if (isSubmitting) return;
     if (!acceptedTerms) {
       setMessage('Please agree to the Terms & Privacy Policy.');
       setMessageIsError(true);
       return;
     }
 
-    const result = onRegister(
+    const result = await onRegister(
       name,
       email,
       password,
       confirmPassword
     );
 
+    if (result.success) return;
     setMessage(result.message);
     setMessageIsError(!result.success);
   };
@@ -189,9 +193,11 @@ export default function RegisterScreen({
             activeOpacity={0.85}
             style={styles.primaryButton}
             onPress={handleRegister}
+            disabled={isSubmitting}
+            accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
           >
             <Text style={styles.primaryButtonText}>
-              Create Account
+              {isSubmitting ? 'Creating account...' : 'Create Account'}
             </Text>
             <Text style={styles.arrow}>→</Text>
           </TouchableOpacity>
@@ -205,7 +211,7 @@ export default function RegisterScreen({
           <TouchableOpacity
             style={styles.googleButton}
             onPress={() =>
-              setMessage('Google sign-up is not available in demo mode.')
+              setMessage('Google sign-up is not configured.')
             }
           >
             <Text style={styles.googleG}>G</Text>

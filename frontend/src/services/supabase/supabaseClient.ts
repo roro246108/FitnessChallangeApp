@@ -11,6 +11,7 @@ export const supabase = createClient(
   {
     auth: {
       storage: AsyncStorage,
+      flowType: 'pkce',
       autoRefreshToken: true,
       persistSession: true,
       detectSessionInUrl: false,
