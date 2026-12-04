@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import {
   View,
@@ -9,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   StatusBar,
+  ActivityIndicator,
 } from 'react-native';
 
 import BrandHeader from '../components/BrandHeader';
@@ -38,18 +40,36 @@ export default function LoginScreen({
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState('');
   const [messageIsError, setMessageIsError] = useState(true);
-  const displayedMessage = message || initialMessage;
-  const displayedMessageIsError = message
-    ? messageIsError
-    : initialMessageIsError;
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleLogin = async () => {
-    if (isSubmitting) return;
+const displayedMessage = message || initialMessage;
+
+const displayedMessageIsError = message
+  ? messageIsError
+  : initialMessageIsError;
+
+const handleLogin = async () => {
+  if (isLoading) return;
+
+  setMessage('');
+
+  try {
+    setIsLoading(true);
+
     const result = await onLogin(email, password);
-    if (result.success) return;
+
     setMessage(result.message);
     setMessageIsError(!result.success);
-  };
+  } catch (error) {
+    console.error('Login screen error:', error);
+
+    setMessage('Something went wrong. Please try again.');
+    setMessageIsError(true);
+  } finally {
+    setIsLoading(false);
+  }
+};
+  
 
   const handleForgotPassword = () => {
     setMessage('');
@@ -83,6 +103,7 @@ export default function LoginScreen({
             Welcome{' '}
             <Text style={styles.purple}>Back</Text>
           </Text>
+
           <Text style={styles.subtitle}>
             Your next level starts here.
           </Text>
@@ -90,6 +111,7 @@ export default function LoginScreen({
 
         <View style={styles.form}>
           <Text style={styles.label}>Email address</Text>
+
           <TextInput
             value={email}
             onChangeText={setEmail}
@@ -100,9 +122,11 @@ export default function LoginScreen({
             autoCapitalize="none"
             autoCorrect={false}
             textContentType="emailAddress"
+            editable={!isLoading}
           />
 
           <Text style={styles.label}>Password</Text>
+
           <View style={styles.passwordContainer}>
             <TextInput
               value={password}
@@ -112,11 +136,16 @@ export default function LoginScreen({
               style={styles.passwordInput}
               secureTextEntry={!showPassword}
               autoCapitalize="none"
+              autoCorrect={false}
               textContentType="password"
+              editable={!isLoading}
             />
 
             <TouchableOpacity
-              onPress={() => setShowPassword((current) => !current)}
+              onPress={() =>
+                setShowPassword((current) => !current)
+              }
+              disabled={isLoading}
               accessibilityLabel={
                 showPassword ? 'Hide password' : 'Show password'
               }
@@ -130,8 +159,11 @@ export default function LoginScreen({
           <TouchableOpacity
             style={styles.forgotButton}
             onPress={handleForgotPassword}
+            disabled={isLoading}
           >
-            <Text style={styles.forgotText}>Forgot password?</Text>
+            <Text style={styles.forgotText}>
+              Forgot password?
+            </Text>
           </TouchableOpacity>
 
           {displayedMessage ? (
@@ -147,7 +179,10 @@ export default function LoginScreen({
 
           <TouchableOpacity
             activeOpacity={0.85}
-            style={styles.primaryButton}
+            style={[
+              styles.primaryButton,
+              isLoading && styles.disabledButton,
+            ]}
             onPress={handleLogin}
             disabled={isSubmitting}
             accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
@@ -160,7 +195,11 @@ export default function LoginScreen({
 
           <View style={styles.dividerRow}>
             <View style={styles.divider} />
-            <Text style={styles.dividerText}>or continue with</Text>
+
+            <Text style={styles.dividerText}>
+              or continue with
+            </Text>
+
             <View style={styles.divider} />
           </View>
 
@@ -178,12 +217,16 @@ export default function LoginScreen({
             <Text style={styles.footerText}>
               Don&apos;t have an account?{' '}
             </Text>
-            <TouchableOpacity onPress={onRegister}>
-              <Text style={styles.footerLink}>Sign Up</Text>
+
+            <TouchableOpacity
+              onPress={onRegister}
+              disabled={isLoading}
+            >
+              <Text style={styles.footerLink}>
+                Sign Up
+              </Text>
             </TouchableOpacity>
           </View>
-
-         
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -298,6 +341,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
     marginTop: 8,
+  },
+
+  disabledButton: {
+    opacity: 0.7,
   },
 
   primaryButtonText: {

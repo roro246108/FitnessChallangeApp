@@ -13,6 +13,7 @@ import ConfirmSheet from '../components/ConfirmSheet';
 import MyProgressCard from '../components/MyProgressCard';
 import CommunityTab from '../components/CommunityTab';
 import FadeInUp from '../components/FadeInUp';
+import ChallengeMap from '../components/ChallengeMap';
 import { RulesCard, WhyJoin } from '../components/RulesCard';
 import { CHALLENGE_IMAGES } from '../data/challengeImages';
 import { CHALLENGE_TABS, useChallengeViewModel } from '../viewmodels/useChallengeViewModel';
@@ -33,27 +34,16 @@ export default function ChallengeDetailsScreen({
   onSubmitProof,
 }: Props) {
   const { colors } = useTheme();
-  const {
-    challenge: c,
-    challengeLoading,
-    challengeError,
-    loadChallenge,
-    joined,
-    toggleJoin,
-    tab,
-    setTab,
-    days,
-    toggleDay,
-  } = useChallengeViewModel(challengeId);
+  const { challenge: c, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, busy, error, message, refresh, currentLocation, requestCurrentLocation, locationLoading, locationError } =
+    useChallengeViewModel(challengeId);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
-  const [saved, setSaved] = useState(false); // shared by the hero heart and the Save button
 
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const [scrollY] = useState(() => new Animated.Value(0));
   const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
     useNativeDriver: NATIVE,
   });
 
-  const joinScale = useRef(new Animated.Value(1)).current;
+  const [joinScale] = useState(() => new Animated.Value(1));
   const pressTo = (v: number) =>
     Animated.spring(joinScale, { toValue: v, useNativeDriver: NATIVE, speed: 40 }).start();
 
@@ -86,9 +76,14 @@ export default function ChallengeDetailsScreen({
   }
 
   const onJoinPress = () => {
+    if (!ready || busy) return;
+    if (isCompleted) return;
     if (joined) setConfirmWithdraw(true);
-    else toggleJoin();
+    else void toggleJoin();
   };
+  const challengeLocation = c.location && Number.isFinite(c.location.latitude) && Number.isFinite(c.location.longitude)
+    && Math.abs(c.location.latitude) <= 90 && Math.abs(c.location.longitude) <= 180 ? c.location : undefined;
+  const invalidChallengeLocation = !!c.location && !challengeLocation;
 
   const category = c.category;
 
@@ -112,7 +107,7 @@ export default function ChallengeDetailsScreen({
           level={String(c.level)}
           participants={c.participants}
           liked={saved}
-          onToggleLike={() => setSaved((v) => !v)}
+          onToggleLike={() => { void toggleSaved(); }}
         />
 
         <View style={[styles.sheet, { backgroundColor: colors.background }]}>
@@ -123,6 +118,7 @@ export default function ChallengeDetailsScreen({
                   onPress={onJoinPress}
                   onPressIn={() => pressTo(0.97)}
                   onPressOut={() => pressTo(1)}
+                  disabled={!ready || busy || isCompleted}
                   style={[
                     styles.cta,
                     joined
@@ -131,14 +127,15 @@ export default function ChallengeDetailsScreen({
                   ]}
                 >
                   <Text style={[styles.ctaText, { color: joined ? colors.primary : '#171326' }]}>
-                    {joined ? 'Withdraw' : 'Join Challenge'}
+                    {isCompleted ? 'Completed' : joined ? 'Withdraw' : 'Join Challenge'}
                   </Text>
                   {!joined && <Ionicons name="arrow-forward" size={20} color="#171326" />}
                 </Pressable>
               </Animated.View>
 
               <Pressable
-                onPress={() => setSaved((v) => !v)}
+                onPress={() => { void toggleSaved(); }}
+                disabled={!ready || busy}
                 style={[styles.saveBtn, { borderColor: colors.primary }]}
               >
                 <Ionicons
@@ -152,13 +149,13 @@ export default function ChallengeDetailsScreen({
               </Pressable>
             </View>
 
-            {joined && (
+            {joined && !isCompleted && (
               <Pressable
-                onPress={() => onSubmitProof(challengeId, c.title)}
+                  onPress={() => onSubmitProof(resolvedChallengeId, c.title)}
                 style={[styles.proofBtn, { borderColor: colors.primary }]}
               >
                 <Ionicons name="camera-outline" size={20} color={colors.primary} />
-                <Text style={[styles.proofText, { color: colors.primary }]}>Submit today's proof</Text>
+                <Text style={[styles.proofText, { color: colors.primary }]}>Submit today&apos;s proof</Text>
               </Pressable>
             )}
           </FadeInUp>
@@ -200,7 +197,22 @@ export default function ChallengeDetailsScreen({
                 <WhyJoin />
               </>
             )}
-            {tab === 'Details' && c.details.map((d) => <InfoRow key={d.title} {...d} />)}
+            {tab === 'Details' && <>
+              {c.details.map((d) => <InfoRow key={d.title} {...d} />)}
+              <View style={[styles.locationCard, { borderColor: colors.track, backgroundColor: colors.card }]}>
+                <Text style={[styles.locationTitle, { color: colors.text }]}>Challenge location</Text>
+                {challengeLocation ? <Text style={[styles.locationCaption, { color: colors.muted }]}>{challengeLocation.label ?? 'Challenge venue'}</Text> : <Text style={[styles.locationCaption, { color: colors.muted }]}>{invalidChallengeLocation ? 'The challenge has invalid coordinates. The map marker is hidden.' : 'No venue coordinates are available for this challenge yet.'}</Text>}
+                <ChallengeMap
+                  challengeTitle={c.title}
+                  challengeLocation={challengeLocation}
+                  userLocation={currentLocation}
+                />
+                <Pressable onPress={() => { void requestCurrentLocation(); }} disabled={locationLoading} style={[styles.locationButton, { backgroundColor: colors.primary }]}>
+                  {locationLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.locationButtonText}>{currentLocation ? 'Refresh my location' : 'Show my location'}</Text>}
+                </Pressable>
+                {!!locationError && <Text style={[styles.locationCaption, { color: '#D94A4A' }]}>{locationError}</Text>}
+              </View>
+            </>}
             {tab === 'Rewards' && c.rewards.map((r) => <InfoRow key={r.title} {...r} />)}
             {tab === 'Community' && <CommunityTab challengeTitle={c.title} />}
           </View>
@@ -213,15 +225,17 @@ export default function ChallengeDetailsScreen({
         onNavigate={onNavigate}
       />
 
+      {!!error && <Pressable disabled={busy} onPress={() => { void refresh(); }} accessibilityRole="button"><Text style={[styles.feedback, { color: '#D94A4A' }]}>{error}  Tap to retry.</Text></Pressable>}
+      {!!message && <Text style={[styles.feedback, { color: colors.primary }]}>{message}</Text>}
       <ConfirmSheet
         visible={confirmWithdraw}
         title="Withdraw from this challenge?"
-        message="Your progress in this challenge will be lost and you'll need to join again to continue."
+        message="You can rejoin later. Your saved challenge progress will remain."
         confirmLabel="Yes, withdraw"
         onCancel={() => setConfirmWithdraw(false)}
         onConfirm={() => {
           setConfirmWithdraw(false);
-          toggleJoin();
+          void toggleJoin();
         }}
       />
     </View>
@@ -274,6 +288,12 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   proofText: { fontSize: 15, fontWeight: '800' },
+  feedback: { paddingHorizontal: 18, paddingVertical: 8, fontWeight: '700' },
+  locationCard: { borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 18 },
+  locationTitle: { fontSize: 16, fontWeight: '800' },
+  locationCaption: { fontSize: 12, marginTop: 7 },
+  locationButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, marginTop: 12 },
+  locationButtonText: { color: '#fff', fontWeight: '800' },
   block: { marginTop: 18 },
   statsRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   tabContent: { marginTop: 16 },

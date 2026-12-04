@@ -30,9 +30,11 @@ interface Props {
   defaultPeriod: GoalRange;
   onClose: () => void;
   onSave: (input: NewGoalInput) => void;
+  operationError?: string;
+  saving?: boolean;
 }
 
-export default function NewGoalModal({ visible, editing, colors, defaultPeriod, onClose, onSave }: Props) {
+export default function NewGoalModal({ visible, editing, colors, defaultPeriod, onClose, onSave, operationError, saving = false }: Props) {
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<GoalCategory>('Steps');
   const [targetText, setTargetText] = useState('');
@@ -56,9 +58,9 @@ export default function NewGoalModal({ visible, editing, colors, defaultPeriod, 
   }, [visible, defaultPeriod, editing]);
 
   const submit = () => {
-    const target = Number(targetText.replace(/[^0-9]/g, ''));
+    const target = Number(targetText.trim());
     if (title.trim().length < 2) return setError('Give your goal a name (at least 2 letters).');
-    if (!target || target <= 0) return setError('Enter a target number greater than 0.');
+    if (!/^\d+$/.test(targetText.trim()) || !Number.isSafeInteger(target) || target <= 0) return setError('Enter a whole target number greater than 0.');
     onSave({ title, category, target, period });
   };
 
@@ -158,14 +160,15 @@ export default function NewGoalModal({ visible, editing, colors, defaultPeriod, 
               })}
             </View>
 
-            {error !== '' && <Text style={styles.error}>{error}</Text>}
+            {(error || operationError) !== '' && <Text style={styles.error}>{error || operationError}</Text>}
 
             <TouchableOpacity
               onPress={submit}
+              disabled={saving}
               activeOpacity={0.85}
               style={[styles.save, { backgroundColor: colors.lime }]}
             >
-              <Text style={styles.saveText}>{editing ? 'Save changes' : 'Save goal'}</Text>
+              <Text style={styles.saveText}>{saving ? 'Saving…' : editing ? 'Save changes' : 'Save goal'}</Text>
               <Feather name="check" size={18} color={INK} style={{ marginLeft: 8 }} />
             </TouchableOpacity>
           </ScrollView>

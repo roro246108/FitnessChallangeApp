@@ -17,7 +17,7 @@ export interface Challenge {
   id: string;
   title: string;
   description: string;
-  category: ChallengeCategory;
+  category: string;
   duration: number;
   day: number;
   totalDays: number;
@@ -26,6 +26,7 @@ export interface Challenge {
   participants: string;
   icon: string;
   popular: boolean;
+  location?: { latitude: number; longitude: number; label?: string };
 }
 
 export type ChallengeCategory =

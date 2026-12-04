@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -11,6 +11,7 @@ import {
   Animated,
   SafeAreaView,
   StatusBar,
+  Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import BrandHeader from '../components/BrandHeader';
@@ -23,11 +24,6 @@ import StreakBanner from '../components/StreakBanner';
 import EvidenceHistory from '../components/EvidenceHistory';
 import { Pulse, StepIndicator, TimelineRow } from '../components/UploadEvidencePieces';
 import { INK, STATUS_COLORS, makeStyles, makeTheme } from '../theme/uploadEvidenceStyles';
-import {
-  completeChallengeDay,
-  getLocalDateKey,
-  rejectChallengeDay,
-} from '../data/challengeProgress';
 import {
   MAX_MB,
   MAX_PHOTOS,
@@ -71,7 +67,6 @@ export default function UploadEvidenceScreen({
     progress,
     error,
     status,
-    setStatus,
     submittedAt,
     submitCount,
     stepIndex,
@@ -85,60 +80,31 @@ export default function UploadEvidenceScreen({
       (!record.challengeId && record.challenge === workout.title),
   );
   const [visibility, setVisibility] = useState<Visibility>('community'); 
-  const submittedDateKey = useRef<string | null>(null);
-
-  // every finished upload is added to the log once
+  // Metadata is committed by the upload ViewModel after the Storage upload succeeds.
   useEffect(() => {
     if (submitCount === 0) return;
-    history.add({
-      challengeId,
-      challenge: workout.title,
-      uri: images[selected] ?? images[0] ?? '',
-      note,
-      status: 'pending',
-      visibility,
-    });
-
+    void history.reload();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submitCount]);
-
-  useEffect(() => {
-    if (submitCount === 0 || !status) return;
-    if (status === 'rejected') {
-      const dateKey = submittedDateKey.current;
-      submittedDateKey.current = null;
-      if (!dateKey) return;
-      void rejectChallengeDay(challengeId, dateKey).catch((error: unknown) => {
-        console.warn('Unable to update challenge progress from evidence:', error);
-      });
-      return;
-    }
-
-    const dateKey = submittedDateKey.current ?? getLocalDateKey();
-    submittedDateKey.current = dateKey;
-    const updateChallengeProgress = completeChallengeDay(challengeId, dateKey);
-    void updateChallengeProgress.catch((error: unknown) => {
-      console.warn('Unable to update challenge progress from evidence:', error);
-    });
-  }, [challengeId, status, submitCount]);
 
   const [sheet, setSheet] = useState(false);
 
   // entrance animation (once)
-  const enter = useRef(new Animated.Value(0)).current;
+  const [enter] = useState(() => new Animated.Value(0));
   useEffect(() => {
     Animated.timing(enter, { toValue: 1, duration: 450, useNativeDriver: true }).start();
   }, [enter]);
 
   // press animation for the main button
-  const press = useRef(new Animated.Value(1)).current;
+  const [press] = useState(() => new Animated.Value(1));
   const pressTo = (v: number) =>
     Animated.spring(press, { toValue: v, useNativeDriver: true, speed: 40 }).start();
 
   const chooseSource = (fn: () => Promise<void>) => {
     setSheet(false);
     haptic();
-    setTimeout(fn, 350);
+    if (Platform.OS === 'web') void fn();
+    else setTimeout(fn, 350);
   };
 
   const openSheet = () => {
@@ -193,7 +159,7 @@ export default function UploadEvidenceScreen({
         <Ionicons name="camera-outline" size={32} color={t.primary} />
       </Pulse>
       <Text style={s.dropTitle}>Add a photo of your workout</Text>
-      <Text style={s.dropSub}>JPG or PNG, up to {MAX_MB}MB</Text>
+      <Text style={s.dropSub}>JPG, PNG, or WebP, up to {MAX_MB}MB</Text>
       <TouchableOpacity style={{ marginTop: 18 }} onPress={openSheet}>
         <LinearGradient
           colors={[t.primary, t.primaryDark]}
@@ -299,12 +265,15 @@ export default function UploadEvidenceScreen({
           <View style={s.progressTrack}>
             <View style={[s.progressFill, { width: `${progress}%` }]} />
           </View>
+          <TouchableOpacity onPress={vm.cancelUpload} style={{ alignSelf: 'flex-end', paddingTop: 10 }}>
+            <Text style={[s.progressLabel, { color: STATUS_COLORS.rejected }]}>Cancel upload</Text>
+          </TouchableOpacity>
         </View>
       )}
 
       <Animated.View style={{ transform: [{ scale: press }] }}>
         <Pressable
-          onPress={vm.upload}
+            onPress={() => { void vm.upload(challengeId, visibility); }}
           onPressIn={() => pressTo(0.97)}
           onPressOut={() => pressTo(1)}
           disabled={uploading}
@@ -320,6 +289,7 @@ export default function UploadEvidenceScreen({
   onDelete={history.remove}
   onToggleVisibility={history.toggleVisibility}
 />
+      {!!history.error && <TouchableOpacity onPress={() => { void history.reload(); }}><Text style={s.errorText}>{history.error} Tap to retry.</Text></TouchableOpacity>}
     </>
   );
 
@@ -376,7 +346,7 @@ export default function UploadEvidenceScreen({
         <StreakBanner streak={12} doneToday />
                 <Text style={[s.successSub, { marginTop: 14 }]}>
           {visibility === 'community'
-            ? 'Shared with the challenge community 🏆'
+            ? 'Marked for community visibility 🏆'
             : 'Saved privately to your submissions log 🔒'}
         </Text>
 
@@ -432,21 +402,8 @@ export default function UploadEvidenceScreen({
   onDelete={history.remove}
   onToggleVisibility={history.toggleVisibility}
 />
+        {!!history.error && <TouchableOpacity onPress={() => { void history.reload(); }}><Text style={s.errorText}>{history.error} Tap to retry.</Text></TouchableOpacity>}
 
-        {__DEV__ && (
-          <View style={s.devRow}>
-            <Text style={s.devLabel}>Preview status:</Text>
-            {(['pending', 'verified', 'rejected'] as const).map((k) => (
-              <TouchableOpacity
-                key={k}
-                style={[s.devChip, current === k && { backgroundColor: t.primary }]}
-                onPress={() => setStatus(k)}
-              >
-                <Text style={[s.devChipText, current === k && { color: '#fff' }]}>{k}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
       </>
     );
   };
@@ -476,7 +433,7 @@ export default function UploadEvidenceScreen({
             <View style={s.sheetIcon}>
               <Ionicons name="camera-outline" size={22} color={t.primary} />
             </View>
-            <Text style={s.sheetRowText}>Take photo</Text>
+            <Text style={s.sheetRowText}>{Platform.OS === 'web' ? 'Use camera or choose a photo' : 'Take photo'}</Text>
             <Ionicons name="chevron-forward" size={18} color={t.sub} />
           </TouchableOpacity>
 

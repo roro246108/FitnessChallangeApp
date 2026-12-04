@@ -98,7 +98,7 @@ export default function EvidenceHistory({ records, onDelete, onToggleVisibility 
       <ConfirmSheet
         visible={!!pendingDelete}
         title="Delete this submission?"
-        message="The proof will be removed from your history and from the community. This can't be undone."
+        message="The evidence record and uploaded photo will be permanently deleted. This can't be undone."
         confirmLabel="Yes, delete"
         cancelLabel="Keep it"
         onCancel={() => setPendingDelete(null)}

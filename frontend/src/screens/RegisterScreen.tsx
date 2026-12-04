@@ -1,3 +1,4 @@
+
 import React, { useState } from 'react';
 import {
   View,
@@ -9,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   StatusBar,
+  ActivityIndicator,
 } from 'react-native';
 
 import BrandHeader from '../components/BrandHeader';
@@ -40,6 +42,10 @@ export default function RegisterScreen({
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [message, setMessage] = useState('');
   const [messageIsError, setMessageIsError] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
+
+  const handleRegister = async () => {
+    if (isLoading) return;
 
   const handleRegister = async () => {
     if (isSubmitting) return;
@@ -88,6 +94,7 @@ export default function RegisterScreen({
 
         <View style={styles.form}>
           <Text style={styles.label}>Full name</Text>
+
           <TextInput
             value={name}
             onChangeText={setName}
@@ -96,9 +103,11 @@ export default function RegisterScreen({
             style={styles.input}
             autoCapitalize="words"
             textContentType="name"
+            editable={!isLoading}
           />
 
           <Text style={styles.label}>Email address</Text>
+
           <TextInput
             value={email}
             onChangeText={setEmail}
@@ -109,9 +118,11 @@ export default function RegisterScreen({
             autoCapitalize="none"
             autoCorrect={false}
             textContentType="emailAddress"
+            editable={!isLoading}
           />
 
           <Text style={styles.label}>Password</Text>
+
           <View style={styles.passwordContainer}>
             <TextInput
               value={password}
@@ -122,10 +133,14 @@ export default function RegisterScreen({
               secureTextEntry={!showPassword}
               autoCapitalize="none"
               textContentType="newPassword"
+              editable={!isLoading}
             />
 
             <TouchableOpacity
-              onPress={() => setShowPassword((current) => !current)}
+              disabled={isLoading}
+              onPress={() =>
+                setShowPassword((current) => !current)
+              }
             >
               <Text style={styles.showPassword}>
                 {showPassword ? 'Hide' : 'Show'}
@@ -134,6 +149,7 @@ export default function RegisterScreen({
           </View>
 
           <Text style={styles.label}>Confirm password</Text>
+
           <View style={styles.passwordContainer}>
             <TextInput
               value={confirmPassword}
@@ -144,9 +160,11 @@ export default function RegisterScreen({
               secureTextEntry={!showConfirmPassword}
               autoCapitalize="none"
               textContentType="newPassword"
+              editable={!isLoading}
             />
 
             <TouchableOpacity
+              disabled={isLoading}
               onPress={() =>
                 setShowConfirmPassword((current) => !current)
               }
@@ -160,7 +178,10 @@ export default function RegisterScreen({
           <TouchableOpacity
             style={styles.termsRow}
             activeOpacity={0.8}
-            onPress={() => setAcceptedTerms((current) => !current)}
+            disabled={isLoading}
+            onPress={() =>
+              setAcceptedTerms((current) => !current)
+            }
           >
             <View
               style={[
@@ -182,7 +203,11 @@ export default function RegisterScreen({
             <Text
               style={[
                 styles.message,
-                { color: messageIsError ? '#D9435F' : '#36834A' },
+                {
+                  color: messageIsError
+                    ? '#D9435F'
+                    : '#36834A',
+                },
               ]}
             >
               {message}
@@ -191,7 +216,10 @@ export default function RegisterScreen({
 
           <TouchableOpacity
             activeOpacity={0.85}
-            style={styles.primaryButton}
+            style={[
+              styles.primaryButton,
+              isLoading && styles.disabledButton,
+            ]}
             onPress={handleRegister}
             disabled={isSubmitting}
             accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
@@ -204,18 +232,26 @@ export default function RegisterScreen({
 
           <View style={styles.dividerRow}>
             <View style={styles.divider} />
-            <Text style={styles.dividerText}>or sign up with</Text>
+
+            <Text style={styles.dividerText}>
+              or sign up with
+            </Text>
+
             <View style={styles.divider} />
           </View>
 
           <TouchableOpacity
             style={styles.googleButton}
+            disabled={isLoading}
             onPress={() =>
               setMessage('Google sign-up is not configured.')
             }
           >
             <Text style={styles.googleG}>G</Text>
-            <Text style={styles.googleText}>Sign up with Google</Text>
+
+            <Text style={styles.googleText}>
+              Sign up with Google
+            </Text>
           </TouchableOpacity>
 
           <View style={styles.footer}>
@@ -223,8 +259,13 @@ export default function RegisterScreen({
               Already have an account?{' '}
             </Text>
 
-            <TouchableOpacity onPress={onLogin}>
-              <Text style={styles.footerLink}>Log In</Text>
+            <TouchableOpacity
+              onPress={onLogin}
+              disabled={isLoading}
+            >
+              <Text style={styles.footerLink}>
+                Log In
+              </Text>
             </TouchableOpacity>
           </View>
         </View>
@@ -366,6 +407,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     marginTop: 5,
+  },
+
+  disabledButton: {
+    opacity: 0.7,
   },
 
   primaryButtonText: {
