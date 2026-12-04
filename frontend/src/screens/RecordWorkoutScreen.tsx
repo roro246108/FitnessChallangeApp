@@ -513,16 +513,36 @@ export default function RecordWorkoutScreen({
 
         <TouchableOpacity
           activeOpacity={0.85}
-          onPress={vm.saveWorkout}
+          onPress={() => void vm.saveWorkout()}
+          disabled={vm.isSaving || vm.isLoading}
+          accessibilityState={{
+            disabled: vm.isSaving || vm.isLoading,
+            busy: vm.isSaving || vm.isLoading,
+          }}
           style={[
             styles.saveButton,
-            { backgroundColor: colors.primary },
+            {
+              backgroundColor: colors.primary,
+              opacity: vm.isSaving || vm.isLoading ? 0.65 : 1,
+            },
           ]}
         >
           <Text style={styles.saveButtonText}>
-            {vm.editingId ? 'Update Workout  ✓' : 'Save Workout  →'}
+            {vm.isSaving
+              ? 'Saving...'
+              : vm.isLoading ? 'Loading workouts...'
+              : vm.editingId ? 'Update Workout  ✓' : 'Save Workout  →'}
           </Text>
         </TouchableOpacity>
+
+        {vm.isLoading ? (
+          <Text style={[styles.helper, { color: colors.muted, marginBottom: 12 }]}>Loading saved workouts...</Text>
+        ) : null}
+        {!vm.isLoading && vm.loadError ? (
+          <TouchableOpacity onPress={() => void vm.loadWorkouts()} disabled={vm.isSaving}>
+            <Text style={[styles.helper, { color: colors.primary, marginBottom: 12 }]}>Retry loading saved workouts</Text>
+          </TouchableOpacity>
+        ) : null}
 
         {/* Saved workouts */}
         {vm.workouts.length > 0 && (

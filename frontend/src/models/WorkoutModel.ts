@@ -3,6 +3,18 @@ export type WorkoutType = 'Running' | 'Strength' | 'Cardio' | 'Yoga';
 
 export type EffortLevel = 'Easy' | 'Moderate' | 'Intense';
 
+export interface Workout {
+  id: string;
+  type: WorkoutType;
+  duration: number;
+  date: string;
+  notes: string;
+  effort: EffortLevel;
+  calories: number;
+}
+
+export type WorkoutDraft = Omit<Workout, 'id'>;
+
 export interface WorkoutTypeOption {
   id: WorkoutType;
   label: string;

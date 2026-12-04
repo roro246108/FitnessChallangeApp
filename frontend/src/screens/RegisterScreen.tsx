@@ -23,13 +23,14 @@ interface RegisterScreenProps {
     password: string,
     confirmPassword: string
   ) => Promise<AuthResult>;
-
   onLogin: () => void;
+  isSubmitting: boolean;
 }
 
 export default function RegisterScreen({
   onRegister,
   onLogin,
+  isSubmitting,
 }: RegisterScreenProps) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -46,38 +47,24 @@ export default function RegisterScreen({
   const handleRegister = async () => {
     if (isLoading) return;
 
+  const handleRegister = async () => {
+    if (isSubmitting) return;
     if (!acceptedTerms) {
       setMessage('Please agree to the Terms & Privacy Policy.');
       setMessageIsError(true);
       return;
     }
 
-    setIsLoading(true);
-    setMessage('');
+    const result = await onRegister(
+      name,
+      email,
+      password,
+      confirmPassword
+    );
 
-    try {
-      const result = await onRegister(
-        name,
-        email,
-        password,
-        confirmPassword
-      );
-
-      setMessage(result.message);
-      setMessageIsError(!result.success);
-
-    } catch (error) {
-      setMessage(
-        error instanceof Error
-          ? error.message
-          : 'Registration failed. Please try again.'
-      );
-
-      setMessageIsError(true);
-
-    } finally {
-      setIsLoading(false);
-    }
+    if (result.success) return;
+    setMessage(result.message);
+    setMessageIsError(!result.success);
   };
 
   return (
@@ -234,19 +221,13 @@ export default function RegisterScreen({
               isLoading && styles.disabledButton,
             ]}
             onPress={handleRegister}
-            disabled={isLoading}
+            disabled={isSubmitting}
+            accessibilityState={{ disabled: isSubmitting, busy: isSubmitting }}
           >
-            {isLoading ? (
-              <ActivityIndicator color="#171326" />
-            ) : (
-              <>
-                <Text style={styles.primaryButtonText}>
-                  Create Account
-                </Text>
-
-                <Text style={styles.arrow}>→</Text>
-              </>
-            )}
+            <Text style={styles.primaryButtonText}>
+              {isSubmitting ? 'Creating account...' : 'Create Account'}
+            </Text>
+            <Text style={styles.arrow}>→</Text>
           </TouchableOpacity>
 
           <View style={styles.dividerRow}>
@@ -263,9 +244,7 @@ export default function RegisterScreen({
             style={styles.googleButton}
             disabled={isLoading}
             onPress={() =>
-              setMessage(
-                'Google sign-up is not available yet.'
-              )
+              setMessage('Google sign-up is not configured.')
             }
           >
             <Text style={styles.googleG}>G</Text>

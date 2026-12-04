@@ -1,28 +1,82 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { ChallengeCategory as CatalogCategory, Challenge } from '../models/ActivityModel';
-import { challengeRepository } from '../repositories/challengeRepository';
 
-export type ChallengeCategory = 'All' | CatalogCategory;
-const categories: ChallengeCategory[] = ['All', 'Steps', 'Cardio', 'Strength', 'Flexibility'];
-const mapCatalog = (row: Awaited<ReturnType<typeof challengeRepository.getCatalog>>[number]): Challenge => {
-  return { id: row.id, title: row.title, description: row.description, category: row.category, duration: row.durationDays, day: 0, totalDays: row.durationDays, progress: 0, reward: row.rewardPoints, participants: String(row.participantCount), icon: row.category, popular: false,
-    ...(row.latitude !== null && row.longitude !== null && Math.abs(row.latitude) <= 90 && Math.abs(row.longitude) <= 180 ? { location: { latitude: row.latitude, longitude: row.longitude, label: row.locationName ?? undefined } } : {}) };
-};
+import { useEffect, useMemo, useState, useCallback } from 'react';
+
+import { getChallengesFromDatabase } from '../repositories/challengeRepository';
+import type { ChallengeRecord } from '../repositories/challengeRepository';
+
+export type ChallengeCategory = 'All' | string;
+
 export default function useBrowseChallengesViewModel() {
-  const [catalog, setCatalog] = useState<Challenge[]>([]); const [searchQuery, setSearchQueryState] = useState('');
-  const [selectedCategory, setSelectedCategoryState] = useState<ChallengeCategory>('All'); const [loading, setLoading] = useState(true); const [error, setError] = useState('');
-  const refresh = useCallback(async () => {
-    setLoading(true); setError('');
-    try { setCatalog((await challengeRepository.getCatalog()).map(mapCatalog)); }
-    catch (e) { console.warn('Challenge catalog load failed:', e); setError(e instanceof Error ? e.message : 'Challenges could not be loaded. Check your connection and retry.'); }
-    finally { setLoading(false); }
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] =
+    useState<ChallengeCategory>('All');
+
+  const [allChallenges, setAllChallenges] = useState<ChallengeRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  // Fetch real challenges from Supabase
+  const loadChallenges = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+
+      const data = await getChallengesFromDatabase();
+      setAllChallenges(data);
+    } catch (err) {
+      console.error('Failed to load challenges:', err);
+      setError('We could not load challenges. Check your connection and try again.');
+    } finally {
+      setLoading(false);
+    }
   }, []);
-  useEffect(() => { void Promise.resolve().then(refresh); }, [refresh]);
+
+  // Fetch challenges when the screen opens
+  useEffect(() => {
+    const loadTimer = setTimeout(() => {
+      void loadChallenges();
+    }, 0);
+
+    return () => clearTimeout(loadTimer);
+  }, [loadChallenges]);
+
+  // Get categories dynamically from the database
+  const categories = useMemo<ChallengeCategory[]>(() => {
+    const uniqueCategories = [
+      ...new Set(allChallenges.map((challenge) => challenge.category)),
+    ];
+
+    return ['All', ...uniqueCategories];
+  }, [allChallenges]);
+
+  // Search and filter real database records
   const challenges = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    return catalog.filter((challenge) => (selectedCategory === 'All' || challenge.category === selectedCategory) && (challenge.title.toLowerCase().includes(query) || challenge.description.toLowerCase().includes(query) || challenge.category.toLowerCase().includes(query)));
-  }, [catalog, searchQuery, selectedCategory]);
-  const setSelectedCategory = (value: ChallengeCategory) => { if (categories.includes(value)) setSelectedCategoryState(value); else setError('Choose a valid challenge category.'); };
-  const setSearchQuery = (value: string) => setSearchQueryState(value.slice(0, 100));
-  return { categories, searchQuery, setSearchQuery, selectedCategory, setSelectedCategory, challenges, loading, error, refresh };
+
+    return allChallenges.filter((challenge) => {
+      const matchesCategory =
+        selectedCategory === 'All' ||
+        challenge.category === selectedCategory;
+
+      const matchesSearch =
+        challenge.title.toLowerCase().includes(query) ||
+        challenge.description.toLowerCase().includes(query) ||
+        challenge.category.toLowerCase().includes(query);
+
+      return matchesCategory && matchesSearch;
+    });
+  }, [allChallenges, searchQuery, selectedCategory]);
+
+  // Return ViewModel data and functions
+  return {
+    categories,
+    searchQuery,
+    setSearchQuery,
+    selectedCategory,
+    setSelectedCategory,
+    challenges,
+    loading,
+    error,
+    loadChallenges,
+  };
 }

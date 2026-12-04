@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { View, Text, Animated, Pressable, StyleSheet, StatusBar, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/useTheme';
@@ -47,6 +47,34 @@ export default function ChallengeDetailsScreen({
   const pressTo = (v: number) =>
     Animated.spring(joinScale, { toValue: v, useNativeDriver: NATIVE, speed: 40 }).start();
 
+  if (challengeLoading || !c) {
+    return (
+      <View style={[styles.root, styles.loadingState, { backgroundColor: colors.background }]}>
+        <StatusBar barStyle="light-content" />
+        {challengeLoading ? (
+          <>
+            <ActivityIndicator size="large" color={colors.primary} />
+            <Text style={{ color: colors.text, marginTop: 14 }}>Loading challenge...</Text>
+          </>
+        ) : (
+          <>
+            <Text style={{ color: colors.text, textAlign: 'center' }}>
+              {challengeError ?? 'This challenge is unavailable.'}
+            </Text>
+            {challengeError && (
+              <Pressable onPress={() => void loadChallenge()} style={styles.retryButton}>
+                <Text style={styles.retryButtonText}>Try again</Text>
+              </Pressable>
+            )}
+          </>
+        )}
+        <Pressable onPress={onBack} style={styles.backButton}>
+          <Text style={styles.retryButtonText}>Back</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
   const onJoinPress = () => {
     if (!ready || busy) return;
     if (isCompleted) return;
@@ -72,7 +100,7 @@ export default function ChallengeDetailsScreen({
           onBack={onBack}
           scrollY={scrollY}
           category={category}
-          image={CHALLENGE_IMAGES[category]}
+          image={CHALLENGE_IMAGES[category as keyof typeof CHALLENGE_IMAGES] ?? CHALLENGE_IMAGES.Steps}
           title={c.title}
           description={c.description}
           durationDays={c.durationDays}
@@ -216,6 +244,10 @@ export default function ChallengeDetailsScreen({
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
+  loadingState: { alignItems: 'center', justifyContent: 'center', padding: 28 },
+  retryButton: { marginTop: 18, paddingHorizontal: 22, paddingVertical: 12, borderRadius: 22, backgroundColor: '#6F4BF2' },
+  retryButtonText: { color: '#FFFFFF', fontWeight: '700' },
+  backButton: { marginTop: 12, paddingHorizontal: 22, paddingVertical: 12 },
   sheet: {
     marginTop: -28,
     borderTopLeftRadius: 32,

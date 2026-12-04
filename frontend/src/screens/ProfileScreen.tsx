@@ -22,6 +22,7 @@ import type {
 } from '../models/LeaderboardModel';
 import type { ProfileTextField } from '../models/ProfileModel';
 import type { Colors } from '../theme/Color';
+import type { AuthResult } from '../viewmodels/AuthViewModel';
 import useProfileViewModel, {
   type FeedbackMessage,
 } from '../viewmodels/ProfileViewModel';
@@ -48,6 +49,7 @@ interface ProfileScreenProps {
   onBack: () => void;
   onNavigate: (screen: string) => void;
   onToggleTheme: () => void;
+  onLogout: () => Promise<AuthResult>;
 }
 
 interface QuickLink {
@@ -139,9 +141,23 @@ export default function ProfileScreen({
   onBack,
   onNavigate,
   onToggleTheme,
+  onLogout,
 }: ProfileScreenProps) {
   const initialized = useRef(false);
+  const [logoutMessage, setLogoutMessage] = useState('');
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
   const resetTransientState = vm.resetTransientState;
+
+  const handleLogout = async (): Promise<void> => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    setLogoutMessage('');
+    const result = await onLogout();
+    if (!result.success) {
+      setLogoutMessage(result.message);
+      setIsLoggingOut(false);
+    }
+  };
 
   useEffect(() => {
     if (initialized.current) {
@@ -1113,6 +1129,22 @@ export default function ProfileScreen({
               ios_backgroundColor={colors.track}
             />
           </View>
+          {logoutMessage ? (
+            <Text accessibilityRole="alert" style={styles.logoutMessage}>
+              {logoutMessage}
+            </Text>
+          ) : null}
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityState={{ disabled: isLoggingOut, busy: isLoggingOut }}
+            disabled={isLoggingOut}
+            onPress={() => void handleLogout()}
+            style={[styles.logoutButton, { borderColor: colors.track }]}
+          >
+            <Text style={{ color: colors.text, fontWeight: '700' }}>
+              {isLoggingOut ? 'Signing out...' : 'Sign Out'}
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.sectionHeader}>
@@ -1741,6 +1773,21 @@ const styles = StyleSheet.create({
   },
   settingsCard: {
     paddingVertical: 4,
+  },
+  logoutButton: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 12,
+    marginBottom: 12,
+  },
+  logoutMessage: {
+    color: '#D9435F',
+    fontSize: 12,
+    paddingHorizontal: 12,
+    paddingBottom: 8,
   },
   settingRow: {
     flexDirection: 'row',
