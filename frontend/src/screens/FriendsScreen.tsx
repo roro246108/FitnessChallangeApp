@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   ScrollView,
   StyleSheet,
@@ -19,10 +20,14 @@ import { StatusBar } from 'expo-status-bar';
 import BrandHeader from '../components/BrandHeader';
 import BottomNav from '../components/BottomNav';
 import type { Colors } from '../theme/Color';
-import type { FriendsViewModel } from '../viewmodels/FriendsViewModel';
 import type {
-  Friend,
-  PrivateChallengeType,
+  FriendsMessageArea,
+  FriendsViewModel,
+} from '../viewmodels/FriendsViewModel';
+import {
+  getMemberLabel,
+  isWinner,
+  type PrivateChallengeType,
 } from '../models/FriendsModel';
 
 type FriendsScreenProps = {
@@ -111,7 +116,16 @@ export default function FriendsScreen({
   onNavigate,
 }: FriendsScreenProps) {
   const {
+    status,
+    loadError,
+    loadFriends,
+    isBusy,
+    needsUsername,
+    hasStatistics,
+    hasChallenges,
     challengeTypeOptions,
+    challengeTypesComingSoon,
+    maxChallengeName,
     durationOptions,
     username,
     setUsername,
@@ -125,6 +139,7 @@ export default function FriendsScreen({
     hasFriendFilters,
     clearFriendFilters,
     requests,
+    sentRequests,
     selectedActivity,
     setSelectedActivity,
     duration,
@@ -137,11 +152,12 @@ export default function FriendsScreen({
     totalFriendWorkouts,
     onStreakCount,
     message,
-    messageType,
     toggleFriend,
     addFriend,
-    toggleRequest,
+    answerRequest,
     createChallenge,
+    activeChallengeCount,
+    answerInvitation,
   } = vm;
 
   const colors: FriendsPalette = {
@@ -160,6 +176,13 @@ export default function FriendsScreen({
   const styles = makeStyles(colors);
 
   const [requestsExpanded, setRequestsExpanded] = useState(true);
+
+  // Loads the latest saved data every time Friends is opened.
+  useEffect(() => {
+    void loadFriends();
+  }, [loadFriends]);
+
+  const messageType = message?.type;
 
   const messageAccent =
     messageType === 'error'
@@ -188,6 +211,40 @@ export default function FriendsScreen({
     !darkMode && messageType !== 'info'
       ? colors.onPrimary
       : colors.onAccent;
+
+  const renderMessage = (area: FriendsMessageArea) =>
+    message?.area === area ? (
+      <View
+        accessibilityLiveRegion="polite"
+        style={[
+          styles.messageBox,
+          {
+            backgroundColor: messageBackground,
+            borderColor: messageAccent,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.messageIcon,
+            { backgroundColor: messageAccent },
+          ]}
+        >
+          <Text
+            style={[
+              styles.messageIconText,
+              { color: messageIconColor },
+            ]}
+          >
+            {messageIcon}
+          </Text>
+        </View>
+
+        <Text style={[styles.messageText, { color: colors.text }]}>
+          {message.text}
+        </Text>
+      </View>
+    ) : null;
 
   const renderEmptyState = ({
     icon,
@@ -296,1116 +353,1320 @@ export default function FriendsScreen({
           </View>
         </View>
 
-        <View
-          style={[
-            styles.demoNotice,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <Text style={[styles.demoNoticeIcon, { color: colors.lavender }]}>
-            ⓘ
-          </Text>
-
-          <Text style={[styles.demoNoticeText, { color: colors.muted }]}>
-            Demo community data · Friend actions are saved locally for this
-            session.
-          </Text>
-        </View>
-
-        {/* Add Friend */}
-        <View
-          style={[
-            styles.addFriendBox,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-            },
-          ]}
-        >
+        {status === 'loading' ? (
           <View
+            accessibilityLabel="Loading friends"
             style={[
-              styles.inputIcon,
-              { backgroundColor: colors.surface },
+              styles.emptyStateCard,
+              { backgroundColor: colors.card, borderColor: colors.border },
             ]}
           >
-            <Text style={{ fontSize: 15 }}>👤</Text>
-          </View>
-
-          <TextInput
-            value={username}
-            onChangeText={setUsername}
-            placeholder="Add a friend by username"
-            placeholderTextColor={colors.muted}
-            style={[styles.friendInput, { color: colors.text }]}
-            autoCapitalize="none"
-            autoCorrect={false}
-            onSubmitEditing={addFriend}
-            returnKeyType="done"
-            accessibilityLabel="Friend username"
-          />
-
-          <TouchableOpacity
-            style={styles.addButton}
-            onPress={addFriend}
-            accessibilityRole="button"
-            accessibilityLabel="Add friend"
-          >
-            <Text style={styles.addButtonText}>Add +</Text>
-          </TouchableOpacity>
-        </View>
-
-        {message ? (
-          <View
-            accessibilityLiveRegion="polite"
-            style={[
-              styles.messageBox,
-              {
-                backgroundColor: messageBackground,
-                borderColor: messageAccent,
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.messageIcon,
-                { backgroundColor: messageAccent },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.messageIconText,
-                  { color: messageIconColor },
-                ]}
-              >
-                {messageIcon}
-              </Text>
-            </View>
-
-            <Text style={[styles.messageText, { color: colors.text }]}>
-              {message}
+            <ActivityIndicator color={colors.purple} />
+            <Text style={[styles.emptyStateText, { color: colors.muted }]}>
+              Loading your friends and challenges...
             </Text>
           </View>
         ) : null}
 
-        {/* Weekly Summary */}
-        <View style={styles.summaryGrid}>
-          <View
-            style={[
-              styles.summaryCard,
-              { backgroundColor: colors.purple },
-            ]}
-          >
-            <View style={styles.summaryOrb} />
+        {status === 'error'
+          ? renderEmptyState({
+              icon: '!',
+              title: 'Friends could not be loaded',
+              message: loadError,
+              actionLabel: 'Try again',
+              onAction: () => void loadFriends(),
+            })
+          : null}
 
-            <Text style={styles.summaryLabel}>FRIEND WORKOUTS</Text>
+        {status === 'ready' ? (
+          <>
+            {needsUsername || !hasStatistics || !hasChallenges ? (
+              <View
+                style={[
+                  styles.notice,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.noticeIcon, { color: colors.lavender }]}>
+                  ⓘ
+                </Text>
 
-            <Text style={styles.summaryNumber}>
-              {totalFriendWorkouts}
-            </Text>
+                <Text style={[styles.noticeText, { color: colors.muted }]}>
+                  {needsUsername
+                    ? 'Choose your username in Profile first, so friends can find you.'
+                    : 'Friends’ workouts, streaks and private challenges are not available yet.'}
+                </Text>
+              </View>
+            ) : null}
 
-            <Text style={styles.summaryDescription}>
-              workouts{'\n'}completed by friends
-            </Text>
+            {/* Add Friend */}
+            <View
+              style={[
+                styles.addFriendBox,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <View
+                style={[
+                  styles.inputIcon,
+                  { backgroundColor: colors.surface },
+                ]}
+              >
+                <Text style={{ fontSize: 15 }}>👤</Text>
+              </View>
 
-            <View style={styles.miniAvatars}>
-              {friends.slice(0, 4).map((friend) => (
+              <TextInput
+                value={username}
+                onChangeText={setUsername}
+                placeholder="Add a friend by username"
+                placeholderTextColor={colors.muted}
+                style={[styles.friendInput, { color: colors.text }]}
+                autoCapitalize="none"
+                autoCorrect={false}
+                onSubmitEditing={() => void addFriend()}
+                maxLength={21}
+                returnKeyType="done"
+                accessibilityLabel="Friend username"
+              />
+
+              <TouchableOpacity
+                style={[styles.addButton, isBusy && styles.disabled]}
+                onPress={() => void addFriend()}
+                disabled={isBusy}
+                accessibilityRole="button"
+                accessibilityLabel="Add friend"
+              >
+                <Text style={styles.addButtonText}>Add +</Text>
+              </TouchableOpacity>
+            </View>
+
+            {renderMessage('friends')}
+
+            {/* Weekly Summary */}
+            <View style={styles.summaryGrid}>
+              <View
+                style={[
+                  styles.summaryCard,
+                  { backgroundColor: colors.purple },
+                ]}
+              >
+                <View style={styles.summaryOrb} />
+
+                <Text style={styles.summaryLabel}>FRIEND WORKOUTS</Text>
+
+                <Text style={styles.summaryNumber}>
+                  {hasStatistics ? totalFriendWorkouts : '—'}
+                </Text>
+
+                <Text style={styles.summaryDescription}>
+                  {hasStatistics
+                    ? 'workouts\ncompleted by friends'
+                    : 'not available\nyet'}
+                </Text>
+
+                <View style={styles.miniAvatars}>
+                  {friends.slice(0, 4).map((friend) => (
+                    <PersonAvatar
+                      key={friend.id}
+                      avatar={friend.avatar}
+                      initials={friend.initials}
+                      name={friend.name}
+                      fallbackColor={friend.color}
+                      style={[styles.miniAvatar, { borderColor: colors.lime }]}
+                      textStyle={styles.miniAvatarText}
+                      imageStyle={styles.avatarImage}
+                    />
+                  ))}
+
+                  {friends.length > 4 ? (
+                    <View
+                      style={[
+                        styles.miniAvatarCount,
+                        { backgroundColor: colors.lime },
+                      ]}
+                    >
+                      <Text style={styles.miniAvatarCountText}>
+                        +{friends.length - 4}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+
+              <View style={styles.summarySide}>
+                <View
+                  style={[
+                    styles.statCard,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.statIcon,
+                      { backgroundColor: colors.surface },
+                    ]}
+                  >
+                    <Text style={styles.statIconText}>👥</Text>
+                  </View>
+
+                  <Text style={[styles.sideStatNumber, { color: colors.text }]}>
+                    {friends.length}
+                  </Text>
+
+                  <Text
+                    style={[
+                      styles.summaryStatLabel,
+                      { color: colors.muted },
+                    ]}
+                  >
+                    Friends
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.statCard,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.statIcon,
+                      { backgroundColor: colors.surface },
+                    ]}
+                  >
+                    <Text style={styles.statIconText}>🔥</Text>
+                  </View>
+
+                  <Text style={[styles.sideStatNumber, { color: colors.text }]}>
+                    {hasStatistics ? onStreakCount : '—'}
+                  </Text>
+
+                  <Text
+                    style={[
+                      styles.summaryStatLabel,
+                      { color: colors.muted },
+                    ]}
+                  >
+                    On streak
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Most Active */}
+            <View
+              style={[
+                styles.mostActiveCard,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <View style={styles.trophyIcon}>
+                <Text style={styles.trophyIconText}>🏆</Text>
+              </View>
+
+              <View style={styles.mostActiveText}>
+                <Text
+                  style={[
+                    styles.mostActiveCaption,
+                    { color: colors.muted },
+                  ]}
+                >
+                  Most active friend
+                </Text>
+
+                <Text
+                  numberOfLines={1}
+                  style={[styles.mostActiveName, { color: colors.text }]}
+                >
+                  {mostActiveFriend
+                    ? `@${mostActiveFriend.username}`
+                    : hasStatistics
+                      ? 'No friend activity yet'
+                      : 'Not available yet'}
+                </Text>
+
+                {mostActiveFriend ? (
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.mostActiveMeta, { color: colors.muted }]}
+                  >
+                    {mostActiveFriend.workouts} workouts ·{' '}
+                    {`${mostActiveFriend.streak} day${
+                      mostActiveFriend.streak === 1 ? '' : 's'
+                    } streak`}
+                  </Text>
+                ) : null}
+              </View>
+
+              {mostActiveFriend ? (
                 <PersonAvatar
-                  key={friend.id}
-                  avatar={friend.avatar}
-                  initials={friend.initials}
-                  name={friend.name}
-                  fallbackColor={friend.color}
-                  style={[styles.miniAvatar, { borderColor: colors.lime }]}
+                  avatar={mostActiveFriend.avatar}
+                  initials={mostActiveFriend.initials}
+                  name={mostActiveFriend.name}
+                  fallbackColor={mostActiveFriend.color}
+                  style={styles.mostActiveAvatar}
                   textStyle={styles.miniAvatarText}
                   imageStyle={styles.avatarImage}
                 />
-              ))}
-
-              {friends.length > 4 ? (
-                <View
-                  style={[
-                    styles.miniAvatarCount,
-                    { backgroundColor: colors.lime },
-                  ]}
-                >
-                  <Text style={styles.miniAvatarCountText}>
-                    +{friends.length - 4}
-                  </Text>
-                </View>
               ) : null}
             </View>
-          </View>
 
-          <View style={styles.summarySide}>
-            <View
+            {/* Friend Requests */}
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setRequestsExpanded((current) => !current)}
               style={[
-                styles.statCard,
+                styles.requestsHeaderCard,
                 {
                   backgroundColor: colors.card,
                   borderColor: colors.border,
                 },
               ]}
+              accessibilityRole="button"
+              accessibilityLabel={`Friend requests, ${requests.length} pending, ${sentRequests.length} sent, ${
+                requestsExpanded ? 'expanded' : 'collapsed'
+              }`}
+              accessibilityState={{ expanded: requestsExpanded }}
             >
               <View
                 style={[
-                  styles.statIcon,
+                  styles.requestsHeaderIcon,
                   { backgroundColor: colors.surface },
                 ]}
               >
-                <Text style={styles.statIconText}>👥</Text>
+                <Text style={styles.requestsHeaderIconText}>📨</Text>
               </View>
 
-              <Text style={[styles.sideStatNumber, { color: colors.text }]}>
-                {friends.length}
-              </Text>
+              <View style={styles.requestsHeaderText}>
+                <View style={styles.requestsTitleRow}>
+                  <Text style={[styles.requestsTitle, { color: colors.text }]}>
+                    Friend Requests
+                  </Text>
 
-              <Text
-                style={[
-                  styles.summaryStatLabel,
-                  { color: colors.muted },
-                ]}
-              >
-                Friends
-              </Text>
-            </View>
+                  {requests.length > 0 ? (
+                    <View
+                      style={[
+                        styles.requestsCountBadge,
+                        { backgroundColor: colors.lime },
+                      ]}
+                    >
+                      <Text style={styles.requestsCountText}>
+                        {requests.length} pending
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
 
-            <View
-              style={[
-                styles.statCard,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                },
-              ]}
-            >
+                <Text
+                  style={[styles.requestsHeaderMeta, { color: colors.muted }]}
+                >
+                  {requests.length + sentRequests.length === 0
+                    ? 'You are all caught up'
+                    : requestsExpanded
+                      ? 'Tap to collapse'
+                      : sentRequests.length > 0
+                        ? `${sentRequests.length} sent · tap to view requests`
+                        : 'Tap to view requests'}
+                </Text>
+              </View>
+
               <View
                 style={[
-                  styles.statIcon,
-                  { backgroundColor: colors.surface },
+                  styles.requestsChevron,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
                 ]}
               >
-                <Text style={styles.statIconText}>🔥</Text>
+                <Text
+                  style={[
+                    styles.requestsChevronText,
+                    { color: colors.accentText },
+                  ]}
+                >
+                  {requestsExpanded ? '⌃' : '⌄'}
+                </Text>
               </View>
+            </TouchableOpacity>
 
-              <Text style={[styles.sideStatNumber, { color: colors.text }]}>
-                {onStreakCount}
-              </Text>
+            {requestsExpanded ? (
+              requests.length + sentRequests.length === 0 ? (
+                <View
+                  style={[
+                    styles.requestsEmpty,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.requestsEmptyIcon,
+                      { color: colors.accentText },
+                    ]}
+                  >
+                    ✓
+                  </Text>
 
-              <Text
-                style={[
-                  styles.summaryStatLabel,
-                  { color: colors.muted },
-                ]}
-              >
-                On streak
-              </Text>
-            </View>
-          </View>
-        </View>
+                  <Text
+                    style={[styles.requestsEmptyText, { color: colors.muted }]}
+                  >
+                    No pending requests
+                  </Text>
+                </View>
+              ) : (
+                requests.map((request) => (
+                  <View
+                    key={request.id}
+                    style={[
+                      styles.requestCard,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.requestAccent,
+                        { backgroundColor: colors.lavender },
+                      ]}
+                    />
 
-        {/* Most Active */}
-        <View
-          style={[
-            styles.mostActiveCard,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <View style={styles.trophyIcon}>
-            <Text style={styles.trophyIconText}>🏆</Text>
-          </View>
+                    <PersonAvatar
+                      avatar={request.avatar}
+                      initials={request.initials}
+                      name={request.name}
+                      fallbackColor={request.color}
+                      style={styles.avatar}
+                      textStyle={styles.avatarText}
+                      imageStyle={styles.avatarImage}
+                    />
 
-          <View style={styles.mostActiveText}>
-            <Text
-              style={[
-                styles.mostActiveCaption,
-                { color: colors.muted },
-              ]}
-            >
-              Most active friend
-            </Text>
+                    <View style={styles.friendDetails}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.friendName, { color: colors.text }]}
+                      >
+                        {request.name}
+                      </Text>
 
-            <Text
-              numberOfLines={1}
-              style={[styles.mostActiveName, { color: colors.text }]}
-            >
-              {mostActiveFriend
-                ? `@${mostActiveFriend.username}`
-                : 'No friend activity yet'}
-            </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.friendActivity,
+                          { color: colors.muted },
+                        ]}
+                      >
+                        @{request.username} · wants to be your friend
+                      </Text>
+                    </View>
 
-            {mostActiveFriend ? (
-              <Text
-                numberOfLines={1}
-                style={[styles.mostActiveMeta, { color: colors.muted }]}
-              >
-                {mostActiveFriend.workouts} workouts ·{' '}
-                {`${mostActiveFriend.streak} day${
-                  mostActiveFriend.streak === 1 ? '' : 's'
-                } streak`}
-              </Text>
+                    <TouchableOpacity
+                      style={[
+                        styles.requestAction,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                      onPress={() => void answerRequest(request, false)}
+                      disabled={isBusy}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Decline ${request.name}'s request`}
+                    >
+                      <Text
+                        style={{
+                          color: colors.danger,
+                          fontSize: 18,
+                          fontWeight: '700',
+                        }}
+                      >
+                        ×
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      style={[
+                        styles.requestAction,
+                        { backgroundColor: colors.lime },
+                      ]}
+                      onPress={() => void answerRequest(request, true)}
+                      disabled={isBusy}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Accept ${request.name}'s request`}
+                    >
+                      <Text
+                        style={{
+                          color: colors.onAccent,
+                          fontSize: 18,
+                          fontWeight: '800',
+                        }}
+                      >
+                        ✓
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                ))
+              )
             ) : null}
-          </View>
 
-          {mostActiveFriend ? (
-            <PersonAvatar
-              avatar={mostActiveFriend.avatar}
-              initials={mostActiveFriend.initials}
-              name={mostActiveFriend.name}
-              fallbackColor={mostActiveFriend.color}
-              style={styles.mostActiveAvatar}
-              textStyle={styles.miniAvatarText}
-              imageStyle={styles.avatarImage}
-            />
-          ) : null}
-        </View>
+            {requestsExpanded && sentRequests.length > 0 ? (
+              <>
+                <Text style={[styles.sentTitle, { color: colors.muted }]}>
+                  Sent by you
+                </Text>
 
-        {/* Friend Requests */}
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={() => setRequestsExpanded((current) => !current)}
-          style={[
-            styles.requestsHeaderCard,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-            },
-          ]}
-          accessibilityRole="button"
-          accessibilityLabel={`Friend requests, ${requests.length} pending, ${
-            requestsExpanded ? 'expanded' : 'collapsed'
-          }`}
-          accessibilityState={{ expanded: requestsExpanded }}
-        >
-          <View
-            style={[
-              styles.requestsHeaderIcon,
-              { backgroundColor: colors.surface },
-            ]}
-          >
-            <Text style={styles.requestsHeaderIconText}>📨</Text>
-          </View>
+                {sentRequests.map((request) => (
+                  <View
+                    key={request.id}
+                    style={[
+                      styles.requestCard,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <PersonAvatar
+                      avatar={request.avatar}
+                      initials={request.initials}
+                      name={request.name}
+                      fallbackColor={request.color}
+                      style={styles.avatar}
+                      textStyle={styles.avatarText}
+                      imageStyle={styles.avatarImage}
+                    />
 
-          <View style={styles.requestsHeaderText}>
-            <View style={styles.requestsTitleRow}>
-              <Text style={[styles.requestsTitle, { color: colors.text }]}>
-                Friend Requests
+                    <View style={styles.friendDetails}>
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.friendName, { color: colors.text }]}
+                      >
+                        {request.name}
+                      </Text>
+
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.friendActivity, { color: colors.muted }]}
+                      >
+                        @{request.username} · sent {request.sentOn}
+                      </Text>
+                    </View>
+
+                    <Text
+                      style={[
+                        styles.sectionMetaPill,
+                        {
+                          color: colors.accentText,
+                          backgroundColor: colors.surface,
+                        },
+                      ]}
+                    >
+                      Waiting
+                    </Text>
+                  </View>
+                ))}
+              </>
+            ) : null}
+
+            {/* My Friends */}
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionTitleWrap}>
+                <View style={styles.sectionAccent} />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  My Friends
+                </Text>
+              </View>
+
+              <Text
+                style={[
+                  styles.sectionMetaPill,
+                  {
+                    color: colors.accentText,
+                    backgroundColor: colors.surface,
+                  },
+                ]}
+              >
+                {hasFriendFilters
+                  ? `${filteredFriends.length} shown`
+                  : `${friends.length} friends`}
               </Text>
-
-              {requests.length > 0 ? (
-                <View
-                  style={[
-                    styles.requestsCountBadge,
-                    { backgroundColor: colors.lime },
-                  ]}
-                >
-                  <Text style={styles.requestsCountText}>
-                    {requests.length} pending
-                  </Text>
-                </View>
-              ) : null}
             </View>
 
-            <Text
-              style={[styles.requestsHeaderMeta, { color: colors.muted }]}
-            >
-              {requests.length === 0
-                ? 'You are all caught up'
-                : requestsExpanded
-                  ? 'Tap to collapse'
-                  : 'Tap to view requests'}
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.requestsChevron,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.requestsChevronText,
-                { color: colors.accentText },
-              ]}
-            >
-              {requestsExpanded ? '⌃' : '⌄'}
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        {requestsExpanded ? (
-          requests.length === 0 ? (
             <View
               style={[
-                styles.requestsEmpty,
+                styles.friendSearchBox,
                 {
-                  backgroundColor: colors.surface,
+                  backgroundColor: colors.input,
                   borderColor: colors.border,
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.requestsEmptyIcon,
-                  { color: colors.accentText },
-                ]}
-              >
-                ✓
-              </Text>
+              <Text style={{ color: colors.lavender, fontSize: 16 }}>⌕</Text>
 
-              <Text
-                style={[styles.requestsEmptyText, { color: colors.muted }]}
-              >
-                No pending requests
-              </Text>
+              <TextInput
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                placeholder="Search friends"
+                placeholderTextColor={colors.muted}
+                style={[styles.friendSearchInput, { color: colors.text }]}
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="search"
+                accessibilityLabel="Search friends"
+              />
+
+              {searchQuery.length > 0 ? (
+                <TouchableOpacity
+                  onPress={() => setSearchQuery('')}
+                  style={styles.clearSearch}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear friend search"
+                >
+                  <Text style={{ color: colors.muted, fontSize: 18 }}>×</Text>
+                </TouchableOpacity>
+              ) : null}
             </View>
-          ) : (
-            requests.map((request) => (
+
+            <View style={styles.friendFilterRow}>
+              {friendFilterOptions.map((option) => {
+                const selected = friendFilter === option;
+                const unavailable = option !== 'All' && !hasStatistics;
+
+                return (
+                  <TouchableOpacity
+                    key={option}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Filter friends: ${option}${
+                      unavailable ? ', not available yet' : ''
+                    }`}
+                    accessibilityState={{ selected, disabled: unavailable }}
+                    disabled={unavailable}
+                    onPress={() => setFriendFilter(option)}
+                    style={[
+                      styles.friendFilterPill,
+                      unavailable && styles.disabled,
+                      {
+                        backgroundColor: selected
+                          ? colors.purple
+                          : colors.input,
+                        borderColor: selected ? colors.lime : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.friendFilterPillText,
+                        { color: selected ? colors.onPrimary : colors.muted },
+                      ]}
+                    >
+                      {option}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {friends.length === 0 ? (
+              renderEmptyState({
+                icon: '👋',
+                title: 'Your circle is empty',
+                message:
+                  'Add a username above. You become friends when they accept.',
+              })
+            ) : filteredFriends.length === 0 ? (
+              renderEmptyState({
+                icon: '🔎',
+                title: 'No friends found',
+                message: 'Try another search or clear your current filters.',
+                actionLabel: 'Clear filters',
+                onAction: clearFriendFilters,
+              })
+            ) : (
+              filteredFriends.map((friend) => (
               <View
-                key={request.id}
+                key={friend.id}
                 style={[
-                  styles.requestCard,
+                  styles.friendCard,
                   {
                     backgroundColor: colors.card,
                     borderColor: colors.border,
                   },
                 ]}
               >
-                <View
-                  style={[
-                    styles.requestAccent,
-                    { backgroundColor: colors.lavender },
-                  ]}
-                />
+                <View style={styles.avatarWrap}>
+                  <PersonAvatar
+                    avatar={friend.avatar}
+                    initials={friend.initials}
+                    name={friend.name}
+                    fallbackColor={friend.color}
+                    style={styles.avatar}
+                    textStyle={styles.avatarText}
+                    imageStyle={styles.avatarImage}
+                  />
 
-                <PersonAvatar
-                  avatar={request.avatar}
-                  initials={request.initials}
-                  name={request.name}
-                  fallbackColor={request.color}
-                  style={styles.avatar}
-                  textStyle={styles.avatarText}
-                  imageStyle={styles.avatarImage}
-                />
+                  {friend.streak ? (
+                    <View style={styles.onlineDot} />
+                  ) : null}
+                </View>
 
                 <View style={styles.friendDetails}>
                   <Text
                     numberOfLines={1}
                     style={[styles.friendName, { color: colors.text }]}
                   >
-                    {request.name}
+                    {friend.name}
+                    {mostActiveFriend?.id === friend.id ? ' 🏆' : ''}
                   </Text>
 
                   <Text
                     numberOfLines={1}
-                    style={[
-                      styles.friendActivity,
-                      { color: colors.muted },
-                    ]}
+                    style={[styles.friendHandle, { color: colors.muted }]}
                   >
-                    {request.username} · {request.activity}
+                    @{friend.username}
                   </Text>
+
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.friendHandle, { color: colors.muted }]}
+                  >
+                    Friends since {friend.friendsSince}
+                  </Text>
+
+                  {friend.activity ? (
+                    <View
+                      style={[
+                        styles.activityPill,
+                        { backgroundColor: colors.surface },
+                      ]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.friendActivity,
+                          { color: colors.muted },
+                        ]}
+                      >
+                        {friend.activity}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
 
-                <TouchableOpacity
-                  style={[
-                    styles.requestAction,
-                    {
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                  onPress={() => toggleRequest(request.id, false)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Decline ${request.name}'s request`}
-                >
-                  <Text
-                    style={{
-                      color: colors.danger,
-                      fontSize: 18,
-                      fontWeight: '700',
-                    }}
+                <View style={styles.friendStats}>
+                  <View
+                    style={[
+                      styles.statBadge,
+                      { backgroundColor: colors.surface },
+                    ]}
                   >
-                    ×
-                  </Text>
-                </TouchableOpacity>
+                    <Text style={[styles.statBadgeText, { color: colors.text }]}>
+                      🏋 {friend.workouts ?? '—'}
+                    </Text>
+                  </View>
 
-                <TouchableOpacity
-                  style={[
-                    styles.requestAction,
-                    { backgroundColor: colors.lime },
-                  ]}
-                  onPress={() => toggleRequest(request.id, true)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Accept ${request.name}'s request`}
-                >
-                  <Text
-                    style={{
-                      color: colors.onAccent,
-                      fontSize: 18,
-                      fontWeight: '800',
-                    }}
+                  <View
+                    style={[
+                      styles.statBadge,
+                      {
+                        backgroundColor:
+                          friend.streak ? colors.lime : colors.surface,
+                      },
+                    ]}
                   >
-                    ✓
-                  </Text>
-                </TouchableOpacity>
-              </View>
-            ))
-          )
-        ) : null}
-
-        {/* My Friends */}
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionTitleWrap}>
-            <View style={styles.sectionAccent} />
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              My Friends
-            </Text>
-          </View>
-
-          <Text
-            style={[
-              styles.sectionMetaPill,
-              {
-                color: colors.accentText,
-                backgroundColor: colors.surface,
-              },
-            ]}
-          >
-            {hasFriendFilters
-              ? `${filteredFriends.length} shown`
-              : `${friends.length} friends`}
-          </Text>
-        </View>
-
-        <View
-          style={[
-            styles.friendSearchBox,
-            {
-              backgroundColor: colors.input,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <Text style={{ color: colors.lavender, fontSize: 16 }}>⌕</Text>
-
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search friends"
-            placeholderTextColor={colors.muted}
-            style={[styles.friendSearchInput, { color: colors.text }]}
-            autoCapitalize="none"
-            autoCorrect={false}
-            returnKeyType="search"
-            accessibilityLabel="Search friends"
-          />
-
-          {searchQuery.length > 0 ? (
-            <TouchableOpacity
-              onPress={() => setSearchQuery('')}
-              style={styles.clearSearch}
-              accessibilityRole="button"
-              accessibilityLabel="Clear friend search"
-            >
-              <Text style={{ color: colors.muted, fontSize: 18 }}>×</Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        <View style={styles.friendFilterRow}>
-          {friendFilterOptions.map((option) => {
-            const selected = friendFilter === option;
-
-            return (
-              <TouchableOpacity
-                key={option}
-                accessibilityRole="button"
-                accessibilityLabel={`Filter friends: ${option}`}
-                accessibilityState={{ selected }}
-                onPress={() => setFriendFilter(option)}
-                style={[
-                  styles.friendFilterPill,
-                  {
-                    backgroundColor: selected
-                      ? colors.purple
-                      : colors.input,
-                    borderColor: selected ? colors.lime : colors.border,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.friendFilterPillText,
-                    { color: selected ? colors.onPrimary : colors.muted },
-                  ]}
-                >
-                  {option}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-
-        {friends.length === 0 ? (
-          renderEmptyState({
-            icon: '👋',
-            title: 'Your circle is empty',
-            message:
-              'Add a demo username above to start connecting with friends.',
-          })
-        ) : filteredFriends.length === 0 ? (
-          renderEmptyState({
-            icon: '🔎',
-            title: 'No friends found',
-            message: 'Try another search or clear your current filters.',
-            actionLabel: 'Clear filters',
-            onAction: clearFriendFilters,
-          })
-        ) : (
-          filteredFriends.map((friend) => (
-          <View
-            key={friend.id}
-            style={[
-              styles.friendCard,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <View style={styles.avatarWrap}>
-              <PersonAvatar
-                avatar={friend.avatar}
-                initials={friend.initials}
-                name={friend.name}
-                fallbackColor={friend.color}
-                style={styles.avatar}
-                textStyle={styles.avatarText}
-                imageStyle={styles.avatarImage}
-              />
-
-              {friend.streak > 0 ? (
-                <View style={styles.onlineDot} />
-              ) : null}
-            </View>
-
-            <View style={styles.friendDetails}>
-              <Text
-                numberOfLines={1}
-                style={[styles.friendName, { color: colors.text }]}
-              >
-                {friend.name}
-                {mostActiveFriend?.id === friend.id ? ' 🏆' : ''}
-              </Text>
-
-              <Text
-                numberOfLines={1}
-                style={[styles.friendHandle, { color: colors.muted }]}
-              >
-                @{friend.username}
-              </Text>
-
-              <View
-                style={[
-                  styles.activityPill,
-                  { backgroundColor: colors.surface },
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.friendActivity,
-                    { color: colors.muted },
-                  ]}
-                >
-                  {friend.activity}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.friendStats}>
-              <View
-                style={[
-                  styles.statBadge,
-                  { backgroundColor: colors.surface },
-                ]}
-              >
-                <Text style={[styles.statBadgeText, { color: colors.text }]}>
-                  🏋 {friend.workouts}
-                </Text>
-              </View>
-
-              <View
-                style={[
-                  styles.statBadge,
-                  {
-                    backgroundColor:
-                      friend.streak > 0 ? colors.lime : colors.surface,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statBadgeText,
-                    {
-                      color:
-                        friend.streak > 0
-                          ? colors.onAccent
-                          : colors.muted,
-                    },
-                  ]}
-                >
-                  🔥 {friend.streak}
-                </Text>
-              </View>
-            </View>
-          </View>
-          ))
-        )}
-
-        {/* Create Private Challenge */}
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionTitleWrap}>
-            <View style={styles.sectionAccent} />
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Create a Private Challenge
-            </Text>
-          </View>
-        </View>
-
-        <View
-          style={[
-            styles.challengeForm,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.border,
-            },
-          ]}
-        >
-          <Text style={[styles.formIntro, { color: colors.muted }]}>
-            Set up a private challenge in four quick steps.
-          </Text>
-
-          {/* Step 1 */}
-          <View style={styles.formStepHeading}>
-            <View style={styles.stepNumber}>
-              <Text style={styles.stepNumberText}>1</Text>
-            </View>
-
-            <Text style={[styles.fieldLabel, { color: colors.text }]}>
-              Challenge name
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.challengeInputWrap,
-              {
-                backgroundColor: colors.input,
-                borderColor: colors.border,
-              },
-            ]}
-          >
-            <Text style={{ color: colors.lavender, fontSize: 15 }}>
-              ✎
-            </Text>
-
-            <TextInput
-              value={challengeName}
-              onChangeText={setChallengeName}
-              placeholder="e.g. Weekend Warriors"
-              placeholderTextColor={colors.muted}
-              style={[styles.challengeInput, { color: colors.text }]}
-            />
-          </View>
-
-          {/* Step 2 */}
-          <View style={styles.formStepHeading}>
-            <View style={styles.stepNumber}>
-              <Text style={styles.stepNumberText}>2</Text>
-            </View>
-
-            <Text style={[styles.fieldLabel, { color: colors.text }]}>
-              Challenge type
-            </Text>
-          </View>
-
-          <View style={styles.typeGrid}>
-            {challengeTypeOptions.map((type) => {
-              const selected = selectedActivity === type;
-
-              const typeIcon = getChallengeTypeIcon(type);
-
-              return (
-                <TouchableOpacity
-                  key={type}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${type} challenge type`}
-                  accessibilityState={{ selected }}
-                  onPress={() => setSelectedActivity(type)}
-                  style={[
-                    styles.typeOption,
-                    {
-                      backgroundColor: selected
-                        ? colors.purple
-                        : colors.input,
-                      borderColor: selected
-                        ? colors.lime
-                        : colors.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color: selected ? colors.lime : colors.lavender,
-                      fontSize: 20,
-                    }}
-                  >
-                    {typeIcon}
-                  </Text>
-
-                  <Text
-                    style={{
-                      color: selected ? colors.onPrimary : colors.text,
-                      fontSize: 11,
-                      fontWeight: '700',
-                    }}
-                  >
-                    {type}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-
-          {/* Step 3 */}
-          <View style={styles.formStepHeading}>
-            <View style={styles.stepNumber}>
-              <Text style={styles.stepNumberText}>3</Text>
-            </View>
-
-            <Text style={[styles.fieldLabel, { color: colors.text }]}>
-              Duration
-            </Text>
-          </View>
-
-          <View
-            style={[
-              styles.durationBox,
-              { borderColor: colors.border },
-            ]}
-          >
-            {durationOptions.map((days) => (
-              <TouchableOpacity
-                key={days}
-                accessibilityRole="button"
-                accessibilityLabel={`${days} day challenge`}
-                accessibilityState={{ selected: duration === days }}
-                onPress={() => setDuration(days)}
-                style={[
-                  styles.durationOption,
-                  {
-                    backgroundColor:
-                      duration === days
-                        ? colors.purple
-                        : 'transparent',
-                    borderColor:
-                      duration === days
-                        ? colors.lime
-                        : 'transparent',
-                    borderWidth: 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={{
-                    color:
-                      duration === days ? colors.lime : colors.text,
-                    fontWeight: '800',
-                    fontSize: 18,
-                  }}
-                >
-                  {days}
-                </Text>
-
-                <Text
-                  style={{
-                    color:
-                      duration === days ? colors.onPrimary : colors.muted,
-                    fontSize: 10,
-                  }}
-                >
-                  days
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          {/* Step 4 */}
-          <View style={styles.formStepHeading}>
-            <View style={styles.stepNumber}>
-              <Text style={styles.stepNumberText}>4</Text>
-            </View>
-
-            <Text style={[styles.fieldLabel, { color: colors.text }]}>
-              Invite friends ({selectedFriends.length} selected)
-            </Text>
-          </View>
-
-          <View style={styles.inviteGrid}>
-            {friends.length === 0 ? (
-              <Text
-                style={[styles.emptyStateText, { color: colors.muted }]}
-              >
-                Add a friend before creating a private challenge.
-              </Text>
-            ) : null}
-
-            {friends.map((friend) => {
-              const selected = selectedFriends.includes(friend.id);
-
-              return (
-                <TouchableOpacity
-                  key={friend.id}
-                  onPress={() => toggleFriend(friend.id)}
-                  style={styles.invitePerson}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${selected ? 'Remove' : 'Invite'} ${friend.username}`}
-                  accessibilityState={{ selected }}
-                >
-                  <View style={styles.inviteAvatarWrap}>
-                    <PersonAvatar
-                      avatar={friend.avatar}
-                      initials={friend.initials}
-                      name={friend.name}
-                      fallbackColor={friend.color}
+                    <Text
                       style={[
-                        styles.inviteAvatar,
+                        styles.statBadgeText,
                         {
+                          color:
+                            friend.streak
+                              ? colors.onAccent
+                              : colors.muted,
+                        },
+                      ]}
+                    >
+                      🔥 {friend.streak ?? '—'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+              ))
+            )}
+
+            {/* Create Private Challenge */}
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionTitleWrap}>
+                <View style={styles.sectionAccent} />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  Create a Private Challenge
+                </Text>
+              </View>
+            </View>
+
+            <View
+              style={[
+                styles.challengeForm,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
+              <Text style={[styles.formIntro, { color: colors.muted }]}>
+                {hasChallenges
+                  ? 'Set up a private challenge in four quick steps.'
+                  : 'Not available yet. Private challenges cannot be saved or loaded at the moment.'}
+              </Text>
+
+              {/* Step 1 */}
+              <View style={styles.formStepHeading}>
+                <View style={styles.stepNumber}>
+                  <Text style={styles.stepNumberText}>1</Text>
+                </View>
+
+                <Text style={[styles.fieldLabel, { color: colors.text }]}>
+                  Challenge name
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.challengeInputWrap,
+                  {
+                    backgroundColor: colors.input,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={{ color: colors.lavender, fontSize: 15 }}>
+                  ✎
+                </Text>
+
+                <TextInput
+                  value={challengeName}
+                  onChangeText={setChallengeName}
+                  editable={hasChallenges}
+                  placeholder="e.g. Weekend Warriors"
+                  placeholderTextColor={colors.muted}
+                  style={[styles.challengeInput, { color: colors.text }]}
+                  maxLength={maxChallengeName}
+                  accessibilityLabel="Challenge name"
+                />
+              </View>
+
+              {/* Step 2 */}
+              <View style={styles.formStepHeading}>
+                <View style={styles.stepNumber}>
+                  <Text style={styles.stepNumberText}>2</Text>
+                </View>
+
+                <Text style={[styles.fieldLabel, { color: colors.text }]}>
+                  Challenge type
+                </Text>
+              </View>
+
+              <View style={styles.typeGrid}>
+                {challengeTypeOptions.map((type) => {
+                  const selected = hasChallenges && selectedActivity === type;
+
+                  const typeIcon = getChallengeTypeIcon(type);
+                  const comingSoon = challengeTypesComingSoon.includes(type);
+
+                  return (
+                    <TouchableOpacity
+                      key={type}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${type} challenge type${
+                        comingSoon ? ', coming soon' : ''
+                      }`}
+                      accessibilityState={{
+                        selected,
+                        disabled: comingSoon || !hasChallenges,
+                      }}
+                      disabled={comingSoon || !hasChallenges}
+                      onPress={() => setSelectedActivity(type)}
+                      style={[
+                        styles.typeOption,
+                        comingSoon && styles.disabled,
+                        {
+                          backgroundColor: selected
+                            ? colors.purple
+                            : colors.input,
                           borderColor: selected
                             ? colors.lime
                             : colors.border,
                         },
                       ]}
-                      textStyle={styles.avatarText}
-                      imageStyle={styles.avatarImage}
-                    />
-
-                    {selected ? (
-                      <View
-                        style={[
-                          styles.inviteCheck,
-                          { backgroundColor: colors.lime },
-                        ]}
+                    >
+                      <Text
+                        style={{
+                          color: selected ? colors.lime : colors.lavender,
+                          fontSize: 20,
+                        }}
                       >
-                        <Text style={styles.inviteCheckText}>✓</Text>
-                      </View>
-                    ) : null}
-                  </View>
+                        {typeIcon}
+                      </Text>
 
-                  <Text
-                    numberOfLines={1}
+                      <Text
+                        style={{
+                          color: selected ? colors.onPrimary : colors.text,
+                          fontSize: 11,
+                          fontWeight: '700',
+                        }}
+                      >
+                        {type}
+                      </Text>
+
+                      {comingSoon ? (
+                        <Text style={[styles.comingSoon, { color: colors.muted }]}>
+                          Coming soon
+                        </Text>
+                      ) : null}
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {/* Step 3 */}
+              <View style={styles.formStepHeading}>
+                <View style={styles.stepNumber}>
+                  <Text style={styles.stepNumberText}>3</Text>
+                </View>
+
+                <Text style={[styles.fieldLabel, { color: colors.text }]}>
+                  Duration
+                </Text>
+              </View>
+
+              <View
+                style={[
+                  styles.durationBox,
+                  { borderColor: colors.border },
+                ]}
+              >
+                {durationOptions.map((days) => (
+                  <TouchableOpacity
+                    key={days}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${days} day challenge`}
+                    accessibilityState={{
+                      selected: duration === days,
+                      disabled: !hasChallenges,
+                    }}
+                    disabled={!hasChallenges}
+                    onPress={() => setDuration(days)}
                     style={[
-                      styles.inviteName,
+                      styles.durationOption,
                       {
-                        color: selected ? colors.text : colors.muted,
-                        fontWeight: selected ? '900' : '700',
+                        backgroundColor:
+                          duration === days
+                            ? colors.purple
+                            : 'transparent',
+                        borderColor:
+                          duration === days
+                            ? colors.lime
+                            : 'transparent',
+                        borderWidth: 1,
                       },
                     ]}
                   >
-                    {friend.name.split(' ')[0]}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                    <Text
+                      style={{
+                        color:
+                          duration === days ? colors.lime : colors.text,
+                        fontWeight: '800',
+                        fontSize: 18,
+                      }}
+                    >
+                      {days}
+                    </Text>
 
-          <TouchableOpacity
-            style={[
-              styles.createButton,
-              { backgroundColor: colors.lime },
-            ]}
-            onPress={createChallenge}
-            accessibilityRole="button"
-            accessibilityLabel="Create private challenge"
-          >
-            <Text style={styles.createButtonText}>
-              🔒 Create Private Challenge →
-            </Text>
-          </TouchableOpacity>
-        </View>
+                    <Text
+                      style={{
+                        color:
+                          duration === days ? colors.onPrimary : colors.muted,
+                        fontSize: 10,
+                      }}
+                    >
+                      days
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
 
-        {/* My Private Challenges */}
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionTitleWrap}>
-            <View style={styles.sectionAccent} />
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              My Private Challenges
-            </Text>
-          </View>
+              {/* Step 4 */}
+              <View style={styles.formStepHeading}>
+                <View style={styles.stepNumber}>
+                  <Text style={styles.stepNumberText}>4</Text>
+                </View>
 
-          <Text
-            style={[
-              styles.sectionMetaPill,
-              {
-                color: colors.accentText,
-                backgroundColor: colors.surface,
-              },
-            ]}
-          >
-            {challenges.length} active
-          </Text>
-        </View>
+                <Text style={[styles.fieldLabel, { color: colors.text }]}>
+                  Invite friends ({selectedFriends.length} selected)
+                </Text>
+              </View>
 
-        {challenges.length === 0 ? (
-          renderEmptyState({
-            icon: '🔒',
-            title: 'No private challenges yet',
-            message:
-              'Create one above and invite friends to get started together.',
-          })
-        ) : (
-          challenges.map((challenge) => {
-            const challengeFriends = challenge.memberIds
-              .map((memberId) =>
-                friends.find((friend) => friend.id === memberId),
-              )
-              .filter((friend): friend is Friend => Boolean(friend))
-              .slice(0, 4);
-
-            const extraMembers = Math.max(
-              0,
-              challenge.members - challengeFriends.length,
-            );
-
-            return (
-              <View
-                key={challenge.id}
-                style={[
-                  styles.privateChallengeCard,
-                  {
-                    backgroundColor: colors.card,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.challengeTopRow}>
-                  <View
-                    style={[
-                      styles.challengeIcon,
-                      { backgroundColor: colors.purple },
-                    ]}
+              <View style={styles.inviteGrid}>
+                {friends.length === 0 ? (
+                  <Text
+                    style={[styles.emptyStateText, { color: colors.muted }]}
                   >
-                    <Text style={styles.challengeIconText}>
-                      {getChallengeTypeIcon(challenge.type)}
-                    </Text>
-                  </View>
+                    Add a friend before creating a private challenge.
+                  </Text>
+                ) : null}
 
-                  <View style={styles.challengeDetails}>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.friendName, { color: colors.text }]}
+                {friends.map((friend) => {
+                  const selected = selectedFriends.includes(friend.id);
+
+                  return (
+                    <TouchableOpacity
+                      key={friend.id}
+                      onPress={() => toggleFriend(friend.id)}
+                      style={styles.invitePerson}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${selected ? 'Remove' : 'Invite'} ${friend.username}`}
+                      accessibilityState={{ selected, disabled: !hasChallenges }}
+                      disabled={!hasChallenges}
                     >
-                      {challenge.name}
-                    </Text>
-
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.friendActivity,
-                        { color: colors.muted },
-                      ]}
-                    >
-                      🔒 Private · {challenge.type} · {challenge.members}{' '}
-                      people
-                    </Text>
-
-                    <View style={styles.challengeParticipants}>
-                      {challengeFriends.map((friend) => (
+                      <View style={styles.inviteAvatarWrap}>
                         <PersonAvatar
-                          key={friend.id}
                           avatar={friend.avatar}
                           initials={friend.initials}
                           name={friend.name}
                           fallbackColor={friend.color}
                           style={[
-                            styles.participantAvatar,
-                            { borderColor: colors.card },
-                          ]}
-                          textStyle={styles.participantAvatarText}
-                          imageStyle={styles.avatarImage}
-                        />
-                      ))}
-
-                      {extraMembers > 0 ? (
-                        <View
-                          style={[
-                            styles.participantMore,
+                            styles.inviteAvatar,
                             {
-                              backgroundColor: colors.surface,
-                              borderColor: colors.card,
+                              borderColor: selected
+                                ? colors.lime
+                                : colors.border,
                             },
                           ]}
-                        >
-                          <Text
+                          textStyle={styles.avatarText}
+                          imageStyle={styles.avatarImage}
+                        />
+
+                        {selected ? (
+                          <View
                             style={[
-                              styles.participantMoreText,
-                              { color: colors.muted },
+                              styles.inviteCheck,
+                              { backgroundColor: colors.lime },
                             ]}
                           >
-                            +{extraMembers}
-                          </Text>
-                        </View>
-                      ) : null}
-                    </View>
-                  </View>
+                            <Text style={styles.inviteCheckText}>✓</Text>
+                          </View>
+                        ) : null}
+                      </View>
 
-                  <Text
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.inviteName,
+                          {
+                            color: selected ? colors.text : colors.muted,
+                            fontWeight: selected ? '900' : '700',
+                          },
+                        ]}
+                      >
+                        {friend.name.split(' ')[0]}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {renderMessage('form')}
+
+              <TouchableOpacity
+                style={[
+                  styles.createButton,
+                  { backgroundColor: colors.lime },
+                  (isBusy || !hasChallenges) && styles.disabled,
+                ]}
+                onPress={() => void createChallenge()}
+                disabled={isBusy || !hasChallenges}
+                accessibilityRole="button"
+                accessibilityLabel="Create private challenge"
+              >
+                <Text style={styles.createButtonText}>
+                  🔒 Create Private Challenge →
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* My Private Challenges */}
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionTitleWrap}>
+                <View style={styles.sectionAccent} />
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  My Private Challenges
+                </Text>
+              </View>
+
+              <Text
+                style={[
+                  styles.sectionMetaPill,
+                  {
+                    color: colors.accentText,
+                    backgroundColor: colors.surface,
+                  },
+                ]}
+              >
+                {activeChallengeCount} active
+              </Text>
+            </View>
+
+            {renderMessage('challenges')}
+
+            {challenges.length === 0 ? (
+              renderEmptyState({
+                icon: '🔒',
+                title: hasChallenges
+                  ? 'No private challenges yet'
+                  : 'Private challenges are not available yet',
+                message: hasChallenges
+                  ? 'Create one above and invite friends to get started together.'
+                  : 'Your private challenges will appear here when they can be saved and loaded.',
+              })
+            ) : (
+              challenges.map((challenge) => {
+                const joined = challenge.members.filter(
+                  (member) => member.status === 'accepted',
+                );
+                const invitedCount = challenge.members.filter(
+                  (member) => member.status === 'invited',
+                ).length;
+                const visibleMembers = joined.slice(0, 4);
+                const extraMembers = joined.length - visibleMembers.length;
+
+                return (
+                  <View
+                    key={challenge.id}
                     style={[
-                      styles.dayBadge,
+                      styles.privateChallengeCard,
                       {
-                        backgroundColor: colors.lime,
-                        color: colors.onAccent,
+                        backgroundColor: colors.card,
+                        borderColor: colors.border,
                       },
                     ]}
                   >
-                    Day {challenge.day}/{challenge.total}
-                  </Text>
-                </View>
+                    <View style={styles.challengeTopRow}>
+                      <View
+                        style={[
+                          styles.challengeIcon,
+                          { backgroundColor: colors.purple },
+                        ]}
+                      >
+                        <Text style={styles.challengeIconText}>
+                          {getChallengeTypeIcon(challenge.type)}
+                        </Text>
+                      </View>
 
-                <View
-                  style={[
-                    styles.progressTrack,
-                    { backgroundColor: colors.surface },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.progressFill,
-                      {
-                        width: `${Math.min(
-                          100,
-                          (challenge.day / challenge.total) * 100,
-                        )}%`,
-                        backgroundColor: colors.purple,
-                      },
-                    ]}
-                  />
-                </View>
-              </View>
-            );
-          })
-        )}
+                      <View style={styles.challengeDetails}>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.friendName, { color: colors.text }]}
+                        >
+                          {challenge.name}
+                        </Text>
+
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.friendActivity,
+                            { color: colors.muted },
+                          ]}
+                        >
+                          🔒 {challenge.type} · {joined.length} joined
+                          {invitedCount > 0 ? ` · ${invitedCount} invited` : ''}
+                        </Text>
+
+                        <View style={styles.challengeParticipants}>
+                          {visibleMembers.map((member) => (
+                            <PersonAvatar
+                              key={member.id}
+                              avatar={member.avatar}
+                              initials={member.initials}
+                              name={member.name}
+                              fallbackColor={member.color}
+                              style={[
+                                styles.participantAvatar,
+                                { borderColor: colors.card },
+                              ]}
+                              textStyle={styles.participantAvatarText}
+                              imageStyle={styles.avatarImage}
+                            />
+                          ))}
+
+                          {extraMembers > 0 ? (
+                            <View
+                              style={[
+                                styles.participantMore,
+                                {
+                                  backgroundColor: colors.surface,
+                                  borderColor: colors.card,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.participantMoreText,
+                                  { color: colors.muted },
+                                ]}
+                              >
+                                +{extraMembers}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      </View>
+
+                      <Text
+                        style={[
+                          styles.dayBadge,
+                          {
+                            backgroundColor: colors.lime,
+                            color: colors.onAccent,
+                          },
+                        ]}
+                      >
+                        {challenge.isInvitation
+                          ? 'Invitation'
+                          : challenge.isFinished
+                            ? 'Finished'
+                            : `Day ${challenge.day}/${challenge.total}`}
+                      </Text>
+                    </View>
+
+                    {challenge.isInvitation ? (
+                      <View style={styles.invitationRow}>
+                        <Text
+                          style={[
+                            styles.friendActivity,
+                            styles.invitationText,
+                            { color: colors.muted },
+                          ]}
+                        >
+                          {challenge.creatorName} invited you · {challenge.total}{' '}
+                          days
+                        </Text>
+
+                        <TouchableOpacity
+                          style={[
+                            styles.requestAction,
+                            {
+                              backgroundColor: colors.surface,
+                              borderColor: colors.border,
+                            },
+                          ]}
+                          onPress={() => void answerInvitation(challenge, false)}
+                          disabled={isBusy}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Decline ${challenge.name}`}
+                        >
+                          <Text
+                            style={{
+                              color: colors.danger,
+                              fontSize: 18,
+                              fontWeight: '700',
+                            }}
+                          >
+                            ×
+                          </Text>
+                        </TouchableOpacity>
+
+                        <TouchableOpacity
+                          style={[
+                            styles.requestAction,
+                            {
+                              backgroundColor: colors.lime,
+                              borderColor: colors.lime,
+                            },
+                          ]}
+                          onPress={() => void answerInvitation(challenge, true)}
+                          disabled={isBusy}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Accept ${challenge.name}`}
+                        >
+                          <Text
+                            style={{
+                              color: colors.onAccent,
+                              fontSize: 18,
+                              fontWeight: '800',
+                            }}
+                          >
+                            ✓
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                    ) : (
+                      <>
+                        <View
+                          style={[
+                            styles.progressTrack,
+                            { backgroundColor: colors.surface },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.progressFill,
+                              {
+                                width: `${Math.min(
+                                  100,
+                                  (challenge.day / challenge.total) * 100,
+                                )}%`,
+                                backgroundColor: colors.purple,
+                              },
+                            ]}
+                          />
+                        </View>
+                      </>
+                    )}
+
+                    {challenge.members.map((member) => (
+                      <View key={member.id} style={styles.memberRow}>
+                        <Text style={[styles.memberRank, { color: colors.lavender }]}>
+                          {member.rank ?? '·'}
+                        </Text>
+
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.memberName, { color: colors.text }]}
+                        >
+                          {member.name}
+                          {member.isMe ? ' (you)' : ''}
+                          {isWinner(challenge, member) ? ' 🏆' : ''}
+                        </Text>
+
+                        <Text style={[styles.memberResult, { color: colors.muted }]}>
+                          {getMemberLabel(challenge.type, member)}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                );
+              })
+            )}
+          </>
+        ) : null}
       </ScrollView>
 
       <BottomNav
@@ -1556,7 +1817,7 @@ function makeStyles(colors: FriendsPalette) {
       fontWeight: '600',
     },
 
-    demoNotice: {
+    notice: {
       flexDirection: 'row',
       alignItems: 'flex-start',
       borderWidth: 1,
@@ -1567,13 +1828,13 @@ function makeStyles(colors: FriendsPalette) {
       gap: 8,
     },
 
-    demoNoticeIcon: {
+    noticeIcon: {
       fontSize: 14,
       lineHeight: 16,
       fontWeight: '700',
     },
 
-    demoNoticeText: {
+    noticeText: {
       flex: 1,
       fontSize: 10,
       lineHeight: 15,
@@ -2329,6 +2590,55 @@ function makeStyles(colors: FriendsPalette) {
     progressFill: {
       height: 7,
       borderRadius: 4,
+    },
+
+    disabled: {
+      opacity: 0.5,
+    },
+
+    comingSoon: {
+      fontSize: 8,
+      fontWeight: '700',
+    },
+
+    invitationRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+
+    invitationText: {
+      flex: 1,
+    },
+
+    sentTitle: {
+      fontSize: 11,
+      fontWeight: '800',
+      marginTop: 4,
+      marginBottom: 8,
+    },
+
+    memberRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+
+    memberRank: {
+      width: 14,
+      fontSize: 11,
+      fontWeight: '900',
+    },
+
+    memberName: {
+      flex: 1,
+      fontSize: 11,
+      fontWeight: '700',
+    },
+
+    memberResult: {
+      fontSize: 11,
+      fontWeight: '700',
     },
 
     emptyStateCard: {

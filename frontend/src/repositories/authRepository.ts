@@ -21,10 +21,13 @@ export interface PublicUserProfile {
   email: string | null;
   role: string | null;
   status: string | null;
+  username: string | null;
+  age: number | null;
+  gender: string | null;
 }
 
 const PROFILE_COLUMNS =
-  'id, full_name, display_name, email, role, status';
+  'id, full_name, display_name, email, role, status, username, age, gender';
 
 export const authRepository = {
   signIn: signInWithEmail,

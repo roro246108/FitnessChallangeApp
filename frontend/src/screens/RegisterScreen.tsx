@@ -12,25 +12,27 @@ import {
 } from 'react-native';
 
 import BrandHeader from '../components/BrandHeader';
-import type { AuthResult } from '../viewmodels/AuthViewModel';
+import GenderPicker from '../components/GenderPicker';
+import type { Gender } from '../models/ProfileModel';
+import type { AuthResult, RegistrationForm } from '../viewmodels/AuthViewModel';
 
 interface RegisterScreenProps {
-  onRegister: (
-    name: string,
-    email: string,
-    password: string,
-    confirmPassword: string
-  ) => Promise<AuthResult>;
+  onRegister: (form: RegistrationForm) => Promise<AuthResult>;
+  onGoogleSignIn: () => Promise<AuthResult>;
   onLogin: () => void;
   isSubmitting: boolean;
 }
 
 export default function RegisterScreen({
   onRegister,
+  onGoogleSignIn,
   onLogin,
   isSubmitting,
 }: RegisterScreenProps) {
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [age, setAge] = useState('');
+  const [gender, setGender] = useState<Gender | ''>('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -49,16 +51,28 @@ export default function RegisterScreen({
       return;
     }
 
-    const result = await onRegister(
-      name,
+    const result = await onRegister({
+      fullName: name,
+      username,
       email,
       password,
-      confirmPassword
-    );
+      confirmPassword,
+      age,
+      gender,
+    });
 
     if (result.success) return;
     setMessage(result.message);
     setMessageIsError(!result.success);
+  };
+
+  // A new Google member is asked for the missing details after signing in.
+  const handleGoogleSignIn = async (): Promise<void> => {
+    if (isSubmitting) return;
+    const result = await onGoogleSignIn();
+    if (result.success) return;
+    setMessage(result.message);
+    setMessageIsError(true);
   };
 
   return (
@@ -96,6 +110,18 @@ export default function RegisterScreen({
             style={styles.input}
             autoCapitalize="words"
             textContentType="name"
+          />
+
+          <Text style={styles.label}>Username</Text>
+          <TextInput
+            value={username}
+            onChangeText={setUsername}
+            placeholder="Choose a username"
+            placeholderTextColor="#9991B0"
+            style={styles.input}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={21}
           />
 
           <Text style={styles.label}>Email address</Text>
@@ -157,6 +183,20 @@ export default function RegisterScreen({
             </TouchableOpacity>
           </View>
 
+          <Text style={styles.label}>Age</Text>
+          <TextInput
+            value={age}
+            onChangeText={setAge}
+            placeholder="Enter your age"
+            placeholderTextColor="#9991B0"
+            style={styles.input}
+            keyboardType="number-pad"
+            maxLength={3}
+          />
+
+          <Text style={styles.label}>Gender</Text>
+          <GenderPicker value={gender} onChange={setGender} />
+
           <TouchableOpacity
             style={styles.termsRow}
             activeOpacity={0.8}
@@ -210,9 +250,8 @@ export default function RegisterScreen({
 
           <TouchableOpacity
             style={styles.googleButton}
-            onPress={() =>
-              setMessage('Google sign-up is not configured.')
-            }
+            onPress={() => void handleGoogleSignIn()}
+            disabled={isSubmitting}
           >
             <Text style={styles.googleG}>G</Text>
             <Text style={styles.googleText}>Sign up with Google</Text>
