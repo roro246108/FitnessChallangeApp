@@ -69,7 +69,7 @@ function AppContent() {
   };
 
   // 2. Other ViewModels
-  const adminVm = useAdminViewModel();
+  const adminVm = useAdminViewModel(isAdmin);
 
   const profileVm = useProfileViewModel(vm.activity);
   const syncedAuthUserId = useRef<string | null>(null);
