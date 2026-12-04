@@ -1,14 +1,16 @@
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
+
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
+  ActivityIndicator,
 } from 'react-native';
+
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useEffect } from 'react';
-import { supabase } from './src/services/supabase/supabaseClient';
+
 import FriendsScreen from './src/screens/FriendsScreen';
 import BrowseChallengesScreen from './src/screens/BrowseChallengesScreen';
 import MyChallengesScreen from './src/screens/MyChallengesScreen';
@@ -36,7 +38,7 @@ import useFriendsViewModel from './src/viewmodels/FriendsViewModel';
 import useHomeViewModel from './src/viewmodels/HomeViewModel';
 
 import type { AuthResult } from './src/viewmodels/AuthViewModel';
-import { isAdminEmail } from './src/models/AuthModel';
+
 import { ThemeProvider, useTheme } from './src/theme/useTheme';
 
 const ADMIN_SCREENS = new Set([
@@ -45,42 +47,14 @@ const ADMIN_SCREENS = new Set([
   'Manage Users & Reports',
 ]);
 
-
-
 function AppContent() {
-
-// test database connection
-
-  useEffect(() => {
-    async function testSupabaseConnection() {
-      try {
-        const { data, error } = await supabase
-          .from('users')
-          .select('*')
-          .limit(1);
-
-        if (error) {
-          console.log('Supabase query error:', error.message);
-        } else {
-          console.log('Supabase connected successfully!', data);
-        }
-      } catch (error) {
-        console.log('Connection failed:', error);
-      }
-    }
-
-    testSupabaseConnection();
-  }, []);
-
-
-
   // 1. Authentication and app state
   const home = useHomeViewModel();
   const { colors, isDark, toggleTheme } = useTheme();
   const auth = useAuthViewModel();
-  const isAdmin = auth.currentUser
-    ? isAdminEmail(auth.currentUser.email)
-    : false;
+
+  // Admin status comes from Supabase users.role.
+  const isAdmin = auth.currentUser?.isAdmin ?? false;
 
   const navigateTo = (screen: string): void => {
     if (!isAdmin && ADMIN_SCREENS.has(screen)) {
@@ -126,18 +100,29 @@ function AppContent() {
     auth.currentUser?.name ?? profileVm.profile.fullName
   ).trim().split(/\s+/)[0] || 'there';
 
-  const handleAuthentication = (result: AuthResult): AuthResult => {
-    if (result.success && result.identity) {
-      profileVm.setAccountIdentity(result.identity.name, result.identity.email);
+  // 4. Handle successful authentication
+  const handleAuthentication = async (
+    result: Promise<AuthResult>
+  ): Promise<AuthResult> => {
+    const authResult = await result;
+
+    if (authResult.success && authResult.identity) {
+      profileVm.setAccountIdentity(
+        authResult.identity.name,
+        authResult.identity.email
+      );
+
       home.navigateTo(
-        result.identity.isAdmin ? 'Admin Dashboard' : 'Home',
+        authResult.identity.isAdmin
+          ? 'Admin Dashboard'
+          : 'Home'
       );
     }
 
-    return result;
+    return authResult;
   };
 
-  // 4. Shared props for admin screens
+  // 5. Shared props for admin screens
   const adminProps = {
     colors,
     darkMode: vm.darkMode,
@@ -147,16 +132,48 @@ function AppContent() {
     vm: adminVm,
   };
 
-  // 5. Authentication screens
+  // 6. Authentication initialization
+  if (auth.isInitializing) {
+    return (
+      <View
+        style={[
+          styles.loadingContainer,
+          { backgroundColor: colors.background },
+        ]}
+      >
+        <ActivityIndicator
+          size="large"
+          color={colors.primary}
+        />
+
+        <Text
+          style={[
+            styles.loadingText,
+            { color: colors.text },
+          ]}
+        >
+          Loading your account...
+        </Text>
+      </View>
+    );
+  }
+
+  // 7. Authentication screens
   if (auth.authScreen === 'Onboarding') {
-    return <OnboardingScreen onGetStarted={auth.showLogin} />;
+    return (
+      <OnboardingScreen
+        onGetStarted={auth.showLogin}
+      />
+    );
   }
 
   if (auth.authScreen === 'Login') {
     return (
       <LoginScreen
         onLogin={(email, password) =>
-          handleAuthentication(auth.login(email, password))
+          handleAuthentication(
+            auth.login(email, password)
+          )
         }
         onRegister={auth.showRegister}
         onForgotPassword={auth.forgotPassword}
@@ -167,9 +184,19 @@ function AppContent() {
   if (auth.authScreen === 'Register') {
     return (
       <RegisterScreen
-        onRegister={(name, email, password, confirmPassword) =>
+        onRegister={(
+          name,
+          email,
+          password,
+          confirmPassword
+        ) =>
           handleAuthentication(
-            auth.register(name, email, password, confirmPassword),
+            auth.register(
+              name,
+              email,
+              password,
+              confirmPassword
+            )
           )
         }
         onLogin={auth.showLogin}
@@ -177,7 +204,7 @@ function AppContent() {
     );
   }
 
-  // 6. Upload evidence screen
+  // 8. Upload evidence screen
   if (proofFor !== null) {
     return (
       <UploadEvidenceScreen
@@ -188,7 +215,7 @@ function AppContent() {
     );
   }
 
-  // 7. Challenge details screen
+  // 9. Challenge details screen
   if (selectedChallengeId !== null) {
     return (
       <ChallengeDetailsScreen
@@ -199,14 +226,20 @@ function AppContent() {
           setSelectedChallengeId(null);
           vm.navigateTo(screen);
         }}
-        onSubmitProof={(challengeId: string, challengeTitle: string) => {
-          setProofFor({ challengeId, challengeTitle });
+        onSubmitProof={(
+          challengeId: string,
+          challengeTitle: string
+        ) => {
+          setProofFor({
+            challengeId,
+            challengeTitle,
+          });
         }}
       />
     );
   }
 
-  // 8. My Goals screen
+  // 10. My Goals screen
   if (vm.activeScreen === 'My Goals') {
     return (
       <GoalsScreen
@@ -216,7 +249,7 @@ function AppContent() {
     );
   }
 
-  // 9. My Challenges screen
+  // 11. My Challenges screen
   if (vm.activeScreen === 'My Challenges') {
     return (
       <MyChallengesScreen
@@ -225,14 +258,20 @@ function AppContent() {
         onOpenChallenge={(challengeId: string) => {
           setSelectedChallengeId(challengeId);
         }}
-        onUploadEvidence={(challengeId: string, challengeTitle: string) => {
-          setProofFor({ challengeId, challengeTitle });
+        onUploadEvidence={(
+          challengeId: string,
+          challengeTitle: string
+        ) => {
+          setProofFor({
+            challengeId,
+            challengeTitle,
+          });
         }}
       />
     );
   }
 
-  // 10. Admin screens
+  // 12. Admin screens
   if (isAdmin && vm.activeScreen === 'Admin Dashboard') {
     return (
       <AdminDashboard
@@ -246,11 +285,14 @@ function AppContent() {
     return <ManageChallengesScreen {...adminProps} />;
   }
 
-  if (isAdmin && vm.activeScreen === 'Manage Users & Reports') {
+  if (
+    isAdmin &&
+    vm.activeScreen === 'Manage Users & Reports'
+  ) {
     return <ManageUsersReportsScreen {...adminProps} />;
   }
 
-  // 11. Browse challenges
+  // 13. Browse challenges
   if (vm.activeScreen === 'Challenges') {
     return (
       <BrowseChallengesScreen
@@ -265,7 +307,7 @@ function AppContent() {
     );
   }
 
-  // 12. Record workout
+  // 14. Record workout
   if (vm.activeScreen === 'Record Workout') {
     return (
       <RecordWorkoutScreen
@@ -277,7 +319,7 @@ function AppContent() {
     );
   }
 
-  // 13. Leaderboard
+  // 15. Leaderboard
   if (vm.activeScreen === 'Leaderboard') {
     return (
       <LeaderboardScreen
@@ -290,7 +332,7 @@ function AppContent() {
     );
   }
 
-  // 14. Profile
+  // 16. Profile
   if (vm.activeScreen === 'Profile') {
     return (
       <ProfileScreen
@@ -311,7 +353,7 @@ function AppContent() {
     );
   }
 
-  // 15. Friends
+  // 17. Friends
   if (vm.activeScreen === 'Friends') {
     return (
       <FriendsScreen
@@ -324,7 +366,7 @@ function AppContent() {
     );
   }
 
-  // 16. Existing placeholder screens
+  // 18. Existing placeholder screens
   if (vm.activeScreen !== 'Home') {
     return (
       <View
@@ -335,6 +377,7 @@ function AppContent() {
       >
         <View style={styles.placeholderContent}>
           <BrandHeader />
+
           <Text style={{ fontSize: 42 }}>💪</Text>
 
           <Text
@@ -362,14 +405,16 @@ function AppContent() {
             ]}
             onPress={vm.goHome}
           >
-            <Text style={styles.buttonText}>Back to Home</Text>
+            <Text style={styles.buttonText}>
+              Back to Home
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
     );
   }
 
-  // 17. Home screen
+  // 19. Home screen
   return (
     <HomeScreen
       vm={vm}
@@ -391,11 +436,24 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  loadingText: {
+    marginTop: 14,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+
   placeholder: {
     flex: 1,
     justifyContent: 'center',
     padding: 24,
   },
+
   placeholderContent: {
     alignItems: 'center',
     width: '100%',

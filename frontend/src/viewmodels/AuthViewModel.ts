@@ -1,33 +1,74 @@
-import { useState } from 'react';
+
+import { useEffect, useState } from 'react';
 
 import {
-  INITIAL_MOCK_USERS,
-  isAdminEmail,
   validateEmail,
   validatePassword,
 } from '../models/AuthModel';
 
-import type { MockUser } from '../models/AuthModel';
+import {
+  loginWithEmail,
+  registerWithEmail,
+  logoutUser,
+  getCurrentIdentity,
+} from '../services/supabase/authService';
+
+import type { AuthIdentity } from '../services/supabase/authService';
 
 export type AuthScreen = 'Onboarding' | 'Login' | 'Register' | 'Home';
 
 export interface AuthResult {
   success: boolean;
   message: string;
-  identity?: {
-    name: string;
-    email: string;
-    isAdmin: boolean;
-  };
+  identity?: AuthIdentity;
 }
 
 export default function useAuthViewModel() {
   const [authScreen, setAuthScreen] =
     useState<AuthScreen>('Onboarding');
 
-  const [users, setUsers] = useState<MockUser[]>(INITIAL_MOCK_USERS);
+  const [currentUser, setCurrentUser] =
+    useState<AuthIdentity | null>(null);
 
-  const [currentUser, setCurrentUser] = useState<MockUser | null>(null);
+  const [isInitializing, setIsInitializing] = useState(true);
+
+  // Restore the user's Supabase session when the app starts.
+  useEffect(() => {
+    let isMounted = true;
+
+    const restoreSession = async () => {
+      try {
+        const identity = await getCurrentIdentity();
+
+        if (!isMounted) return;
+
+        if (identity) {
+          setCurrentUser(identity);
+          setAuthScreen('Home');
+        } else {
+          setCurrentUser(null);
+          setAuthScreen('Onboarding');
+        }
+      } catch (error) {
+        console.error('Session restoration error:', error);
+
+        if (isMounted) {
+          setCurrentUser(null);
+          setAuthScreen('Onboarding');
+        }
+      } finally {
+        if (isMounted) {
+          setIsInitializing(false);
+        }
+      }
+    };
+
+    restoreSession();
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   const showLogin = () => setAuthScreen('Login');
 
@@ -35,7 +76,11 @@ export default function useAuthViewModel() {
 
   const showOnboarding = () => setAuthScreen('Onboarding');
 
-  const login = (email: string, password: string): AuthResult => {
+  // Login using Supabase Auth.
+  const login = async (
+    email: string,
+    password: string
+  ): Promise<AuthResult> => {
     if (!email.trim() || !password) {
       return {
         success: false,
@@ -50,39 +95,41 @@ export default function useAuthViewModel() {
       };
     }
 
-    const user = users.find(
-      (item) =>
-        item.email.toLowerCase() === email.trim().toLowerCase() &&
-        item.password === password
-    );
+    try {
+      const result = await loginWithEmail(email, password);
 
-    if (!user) {
+      if (!result.success || !result.identity) {
+        return {
+          success: false,
+          message: result.message,
+        };
+      }
+
+      setCurrentUser(result.identity);
+      setAuthScreen('Home');
+
+      return {
+        success: true,
+        message: result.message || 'Welcome back!',
+        identity: result.identity,
+      };
+    } catch (error) {
+      console.error('Login error:', error);
+
       return {
         success: false,
-        message: 'Incorrect email or password. Try the demo account.',
+        message: 'Something went wrong. Please try again.',
       };
     }
-
-    setCurrentUser(user);
-    setAuthScreen('Home');
-
-    return {
-      success: true,
-      message: 'Welcome back!',
-      identity: {
-        name: user.name,
-        email: user.email,
-        isAdmin: isAdminEmail(user.email),
-      },
-    };
   };
 
-  const register = (
+  // Register a new account using Supabase Auth.
+  const register = async (
     name: string,
     email: string,
     password: string,
     confirmPassword: string
-  ): AuthResult => {
+  ): Promise<AuthResult> => {
     if (
       !name.trim() ||
       !email.trim() ||
@@ -116,46 +163,57 @@ export default function useAuthViewModel() {
       };
     }
 
-    const alreadyExists = users.some(
-      (user) => user.email.toLowerCase() === email.trim().toLowerCase()
-    );
+    try {
+      const result = await registerWithEmail(
+        name,
+        email,
+        password
+      );
 
-    if (alreadyExists) {
+      if (!result.success) {
+        return {
+          success: false,
+          message: result.message,
+        };
+      }
+
+      // With email confirmation enabled, Supabase may create the
+      // account without creating an active login session.
+      // In that case, keep the user on Register until confirmation.
+      if (result.identity) {
+        setCurrentUser(result.identity);
+        setAuthScreen('Home');
+      }
+
+      return {
+        success: true,
+        message: result.message,
+        identity: result.identity,
+      };
+    } catch (error) {
+      console.error('Registration error:', error);
+
       return {
         success: false,
-        message: 'This email is already registered. Please log in.',
+        message: 'Something went wrong. Please try again.',
       };
     }
-
-    const newUser: MockUser = {
-      id: `user-${Date.now()}`,
-      name: name.trim(),
-      email: email.trim(),
-      password,
-    };
-
-    setUsers((current) => [...current, newUser]);
-    setCurrentUser(newUser);
-    setAuthScreen('Home');
-
-    return {
-      success: true,
-      message: 'Account created successfully!',
-      identity: {
-        name: newUser.name,
-        email: newUser.email,
-        isAdmin: isAdminEmail(newUser.email),
-      },
-    };
   };
 
   const forgotPassword = (): string => {
-    return 'Password recovery is not available in mock demo mode.';
+    return 'Password recovery is not configured yet.';
   };
 
-  const logout = () => {
-    setCurrentUser(null);
-    setAuthScreen('Login');
+  // Sign out from Supabase.
+  const logout = async (): Promise<void> => {
+    try {
+      await logoutUser();
+    } catch (error) {
+      console.error('Logout error:', error);
+    } finally {
+      setCurrentUser(null);
+      setAuthScreen('Login');
+    }
   };
 
   return {
@@ -169,5 +227,6 @@ export default function useAuthViewModel() {
     forgotPassword,
     logout,
     currentUser,
+    isInitializing,
   };
 }

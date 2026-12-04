@@ -311,6 +311,11 @@ export default function MyChallengesScreen({
           />
         </View>
 
+        {!!vm.error && <Pressable onPress={() => { void vm.refresh(); }} style={[styles.retryError, { borderColor: colors.primary }]}>
+          <Text style={[styles.errorText, { color: colors.text }]}>{vm.error}</Text>
+          <Text style={{ color: colors.primary, fontWeight: '800', marginTop: 6 }}>Tap to retry</Text>
+        </Pressable>}
+
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           Your journey
         </Text>
@@ -624,4 +629,6 @@ const styles = StyleSheet.create({
     marginTop: 22,
   },
   discoverText: { color: '#171326', fontWeight: '900', fontSize: 13 },
+  retryError: { borderWidth: 1, borderRadius: 14, padding: 13, marginBottom: 16 },
+  errorText: { fontSize: 12, fontWeight: '600' },
 });

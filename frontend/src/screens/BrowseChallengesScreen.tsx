@@ -179,7 +179,13 @@ export default function BrowseChallengesScreen({
           </Text>
         </View>
 
-        {vm.challenges.length > 0 ? (
+        {vm.loading ? (
+          <Text style={[styles.emptyText, { color: colors.muted, marginVertical: 24 }]}>Loading challenges…</Text>
+        ) : vm.error ? (
+          <TouchableOpacity onPress={() => { void vm.refresh(); }} style={[styles.emptyState, { backgroundColor: colors.card }]}>
+            <Text style={[styles.emptyText, { color: colors.muted }]}>{vm.error}  Tap to retry.</Text>
+          </TouchableOpacity>
+        ) : vm.challenges.length > 0 ? (
           vm.challenges.map((challenge) => (
             <BrowseChallengeCard
               key={challenge.id}

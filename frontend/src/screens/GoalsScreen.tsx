@@ -8,6 +8,7 @@ import {
   StyleSheet,
   StatusBar,
   Image,
+  RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -64,6 +65,7 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
       <ScrollView
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={vm.refreshing} onRefresh={() => { void vm.refresh(); }} tintColor={colors.primary} />}
       >
         <BrandHeader />
         {/* Header */}
@@ -375,7 +377,7 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
             </Text>
 
             <Text style={styles.sectionSubtitle}>
-              Keep moving. You're doing great!
+              Keep moving. You&apos;re doing great!
             </Text>
           </View>
 
@@ -439,12 +441,16 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
         </View>
 
         {/* Goals list */}
+        {!!vm.error && <Text style={{ color: '#D94A4A', fontSize: 13, fontWeight: '700', marginBottom: 12 }}>{vm.error}</Text>}
+        {!!vm.message && <Text style={{ color: colors.primary, fontSize: 13, fontWeight: '700', marginBottom: 12 }}>{vm.message}</Text>}
+        {vm.loading && <Text style={[styles.mutedSmall, { marginBottom: 10 }]}>Loading saved goals…</Text>}
         {vm.visibleGoals.length > 0 ? (
           vm.visibleGoals.map((goal) => (
             <GoalItem
               key={goal.id}
               goal={goal}
               colors={colors}
+              disabled={vm.operationBusy}
               onAdd={() => vm.addProgress(goal.id)}
               onToggle={() => vm.toggleComplete(goal.id)}
               onEdit={() => vm.openEdit(goal)}
@@ -622,9 +628,10 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
         colors={colors}
         defaultPeriod={vm.range}
         onClose={vm.closeForm}
+        operationError={vm.error}
+        saving={vm.operationBusy}
         onSave={(input) => {
-          vm.saveGoal(input);
-          vm.closeForm();
+          void vm.saveGoal(input);
         }}
       />
 
@@ -638,7 +645,7 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => {
           if (pendingDelete) {
-            vm.deleteGoal(pendingDelete.id);
+            void vm.deleteGoal(pendingDelete.id);
           }
           setPendingDelete(null);
         }}

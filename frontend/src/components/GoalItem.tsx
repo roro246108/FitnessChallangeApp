@@ -20,6 +20,7 @@ interface Props {
   onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  disabled?: boolean;
 }
 
 export default function GoalItem({
@@ -29,6 +30,7 @@ export default function GoalItem({
   onToggle,
   onEdit,
   onDelete,
+  disabled = false,
 }: Props) {
   const done = goal.current >= goal.target;
   const pct =
@@ -85,6 +87,7 @@ export default function GoalItem({
           <View style={styles.iconActions}>
             <TouchableOpacity
               onPress={onEdit}
+              disabled={disabled}
               style={styles.iconBtn}
               accessibilityLabel="Edit goal"
               hitSlop={6}
@@ -98,6 +101,7 @@ export default function GoalItem({
 
             <TouchableOpacity
               onPress={onDelete}
+              disabled={disabled}
               style={styles.iconBtn}
               accessibilityLabel="Delete goal"
               hitSlop={6}
@@ -153,7 +157,7 @@ export default function GoalItem({
 
         <TouchableOpacity
           onPress={onAdd}
-          disabled={done}
+          disabled={disabled || done}
           activeOpacity={0.8}
           accessibilityLabel={
             isWater ? 'Add water progress' : 'Log goal progress'
@@ -209,6 +213,7 @@ export default function GoalItem({
       {!done && (
         <TouchableOpacity
           onPress={onToggle}
+          disabled={disabled}
           style={styles.markDone}
           activeOpacity={0.8}
         >
