@@ -1,76 +1,46 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
-import type { ActivityData } from '../models/ActivityModel';
 import {
   challengeTypes as challengeTypeOptions,
+  cleanProfile,
+  defaultAvatarColor,
+  emptyPreferences,
+  emptyProfile,
   fitnessActivities as activityOptions,
   genderOptions,
+  getActiveChallenges,
+  getBadgePreview,
   getFitnessGoals,
-  initialPreferences,
-  initialProfile,
-  profileAvatar,
-  profileAvatarColor,
+  getInitials,
+  getProfileLevel,
+  getProfileStats,
+  pickOptions,
+  validateProfile,
   type ChallengeType,
   type FitnessActivity,
   type FitnessPreferences,
   type ProfileData,
+  type ProfileFieldErrors,
+  type ProfileRecords,
   type ProfileTextField,
 } from '../models/ProfileModel';
+import { getTodayDate } from '../models/WorkoutModel';
+import { DUPLICATE_VALUE, toCommunityError } from '../repositories/communityErrors';
+import { profileRepository } from '../repositories/profileRepository';
 
-export interface ProfileFieldErrors {
-  fullName?: string;
-  username?: string;
-  email?: string;
-  age?: string;
-}
+export type ProfileStatus = 'loading' | 'ready' | 'error';
 
 export interface FeedbackMessage {
   type: 'success' | 'error';
   text: string;
 }
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const USERNAME_PATTERN = /^[A-Za-z0-9._]{3,20}$/;
-const MIN_AGE = 13;
-const MAX_AGE = 120;
-
-function validateProfile(draft: ProfileData): ProfileFieldErrors {
-  const errors: ProfileFieldErrors = {};
-  const fullName = draft.fullName.trim();
-  const username = draft.username.trim();
-  const email = draft.email.trim();
-  const age = draft.age.trim();
-
-  if (fullName.length < 2) {
-    errors.fullName = 'Enter your full name (at least 2 characters).';
-  }
-
-  if (username.length === 0) {
-    errors.username = 'Enter a username.';
-  } else if (!USERNAME_PATTERN.test(username)) {
-    errors.username = 'Use 3-20 letters, numbers, dots, or underscores.';
-  }
-
-  if (email.length === 0) {
-    errors.email = 'Enter your email address.';
-  } else if (!EMAIL_PATTERN.test(email)) {
-    errors.email = 'Enter a valid email address.';
-  }
-
-  if (age.length > 0) {
-    if (!/^\d+$/.test(age)) {
-      errors.age = 'Age must be a whole number.';
-    } else {
-      const numericAge = Number(age);
-
-      if (numericAge < MIN_AGE || numericAge > MAX_AGE) {
-        errors.age = `Age must be between ${MIN_AGE} and ${MAX_AGE}.`;
-      }
-    }
-  }
-
-  return errors;
-}
+const emptyRecords: ProfileRecords = {
+  workoutCount: 0,
+  workouts: [],
+  challenges: [],
+  badges: [],
+};
 
 function preferenceKey(preferences: FitnessPreferences): string {
   return [
@@ -79,44 +49,114 @@ function preferenceKey(preferences: FitnessPreferences): string {
   ].join('::');
 }
 
-export default function useProfileViewModel(activity: ActivityData) {
-  const [profile, setProfile] = useState<ProfileData>({ ...initialProfile });
-  const [draftProfile, setDraftProfile] = useState<ProfileData>({
-    ...initialProfile,
-  });
+// App.tsx still passes Home's sample activity here. It is ignored: everything
+// on Profile comes from Supabase.
+export default function useProfileViewModel(_unusedActivity?: unknown) {
+  const [status, setStatus] = useState<ProfileStatus>('loading');
+  const [loadError, setLoadError] = useState('');
+
+  const [profile, setProfile] = useState<ProfileData>(emptyProfile);
+  const [draftProfile, setDraftProfile] = useState<ProfileData>(emptyProfile);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [avatarColor, setAvatarColor] = useState(defaultAvatarColor);
+  const [weeklyWorkoutGoal, setWeeklyWorkoutGoal] = useState(0);
+  const [records, setRecords] = useState<ProfileRecords>(emptyRecords);
+  const [today, setToday] = useState(getTodayDate);
+
   const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
   const [profileErrors, setProfileErrors] = useState<ProfileFieldErrors>({});
   const [profileFeedback, setProfileFeedback] =
     useState<FeedbackMessage | null>(null);
 
   const [savedPreferences, setSavedPreferences] =
-    useState<FitnessPreferences>({
-      activities: [...initialPreferences.activities],
-      challengeTypes: [...initialPreferences.challengeTypes],
-    });
+    useState<FitnessPreferences>(emptyPreferences);
   const [draftPreferences, setDraftPreferences] =
-    useState<FitnessPreferences>({
-      activities: [...initialPreferences.activities],
-      challengeTypes: [...initialPreferences.challengeTypes],
-    });
+    useState<FitnessPreferences>(emptyPreferences);
+  const [isSavingPreferences, setIsSavingPreferences] = useState(false);
   const [preferencesFeedback, setPreferencesFeedback] =
     useState<FeedbackMessage | null>(null);
 
-  const initials = useMemo(() => {
-    const parts = profile.fullName.trim().split(/\s+/).filter(Boolean);
+  // Changes with every load and every new account, so a slow reply can never
+  // replace newer data or show one user's data to another.
+  const requestNumber = useRef(0);
+  // Refs change immediately, so a fast double tap cannot save twice.
+  const savingProfile = useRef(false);
+  const savingPreferences = useRef(false);
 
-    if (parts.length === 0) {
-      return 'U';
+  const loadProfile = useCallback(async (): Promise<void> => {
+    requestNumber.current += 1;
+    const request = requestNumber.current;
+    const currentDate = getTodayDate();
+
+    setStatus('loading');
+    setIsEditingProfile(false);
+    setProfileErrors({});
+    setProfileFeedback(null);
+    setPreferencesFeedback(null);
+
+    try {
+      const [saved, savedRecords] = await Promise.all([
+        profileRepository.fetchProfile(),
+        profileRepository.fetchRecords(currentDate),
+      ]);
+
+      if (request !== requestNumber.current) {
+        return;
+      }
+
+      const nextProfile: ProfileData = {
+        fullName: saved.fullName,
+        username: saved.username,
+        email: saved.email,
+        age: saved.age === null ? '' : String(saved.age),
+        gender:
+          genderOptions.find((option) => option === saved.gender) ?? '',
+      };
+      const nextPreferences: FitnessPreferences = {
+        activities: pickOptions(activityOptions, saved.activities),
+        challengeTypes: pickOptions(
+          challengeTypeOptions,
+          saved.challengeTypes,
+        ),
+      };
+
+      setProfile(nextProfile);
+      setDraftProfile(nextProfile);
+      setAvatarUrl(saved.avatarUrl);
+      setAvatarColor(saved.avatarColor ?? defaultAvatarColor);
+      setWeeklyWorkoutGoal(saved.weeklyWorkoutGoal);
+      setSavedPreferences(nextPreferences);
+      setDraftPreferences(nextPreferences);
+      setRecords(savedRecords);
+      setToday(currentDate);
+      setStatus('ready');
+    } catch (error) {
+      if (request === requestNumber.current) {
+        setLoadError(toCommunityError(error).message);
+        setStatus('error');
+      }
     }
+  }, []);
 
-    return parts
-      .map((part) => part[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
-  }, [profile.fullName]);
+  const initials = useMemo(
+    () => getInitials(profile.fullName),
+    [profile.fullName],
+  );
 
-  const fitnessGoals = useMemo(() => getFitnessGoals(activity), [activity]);
+  const activity = useMemo(() => {
+    const stats = getProfileStats(records, today);
+
+    return {
+      stats,
+      level: getProfileLevel(stats.totalPoints),
+      fitnessGoals: getFitnessGoals(stats, weeklyWorkoutGoal),
+      activeChallenges: getActiveChallenges(records.challenges, today),
+      badges: getBadgePreview(records.badges),
+      earnedBadges: records.badges.filter((badge) => badge.unlocked).length,
+      totalBadges: records.badges.length,
+    };
+  }, [records, today, weeklyWorkoutGoal]);
 
   const hasPreferenceChanges = useMemo(
     () =>
@@ -157,29 +197,38 @@ export default function useProfileViewModel(activity: ActivityData) {
 
   const updateDraftProfile = (updates: Partial<ProfileData>): void => {
     setDraftProfile((current) => ({ ...current, ...updates }));
+    setProfileErrors((current) => ({ ...current, gender: undefined }));
     setProfileFeedback(null);
   };
 
+  // Called by App.tsx after a login. Removes the previous user's data and keeps
+  // the new user's name until Profile is opened and loads the saved details.
   const setAccountIdentity = useCallback((name: string, email: string): void => {
-    const username =
-      email.split('@')[0].replace(/[^A-Za-z0-9._]/g, '').slice(0, 20) ||
-      'user';
-    const updateIdentity = (current: ProfileData): ProfileData => ({
-      ...current,
-      fullName: name,
-      username,
-      email,
-    });
+    const identity: ProfileData = { ...emptyProfile, fullName: name, email };
 
-    setProfile(updateIdentity);
-    setDraftProfile(updateIdentity);
+    requestNumber.current += 1;
+    setStatus('loading');
+    setProfile(identity);
+    setDraftProfile(identity);
+    setAvatarUrl(null);
+    setAvatarColor(defaultAvatarColor);
+    setWeeklyWorkoutGoal(0);
+    setRecords(emptyRecords);
+    setSavedPreferences(emptyPreferences);
+    setDraftPreferences(emptyPreferences);
     setIsEditingProfile(false);
     setProfileErrors({});
     setProfileFeedback(null);
+    setPreferencesFeedback(null);
   }, []);
 
-  const saveProfile = (): boolean => {
-    const errors = validateProfile(draftProfile);
+  const saveProfile = async (): Promise<void> => {
+    if (savingProfile.current) {
+      return;
+    }
+
+    const nextProfile = cleanProfile(draftProfile);
+    const errors = validateProfile(nextProfile);
 
     if (Object.keys(errors).length > 0) {
       setProfileErrors(errors);
@@ -187,26 +236,49 @@ export default function useProfileViewModel(activity: ActivityData) {
         type: 'error',
         text: 'Please fix the highlighted fields before saving.',
       });
-      return false;
+      return;
     }
 
-    const nextProfile: ProfileData = {
-      fullName: draftProfile.fullName.trim(),
-      username: draftProfile.username.trim(),
-      email: draftProfile.email.trim(),
-      age: draftProfile.age.trim(),
-      gender: draftProfile.gender,
-    };
+    const request = requestNumber.current;
 
-    setProfile(nextProfile);
-    setDraftProfile(nextProfile);
-    setIsEditingProfile(false);
+    savingProfile.current = true;
+    setIsSavingProfile(true);
     setProfileErrors({});
-    setProfileFeedback({
-      type: 'success',
-      text: 'Profile updated locally for this session.',
-    });
-    return true;
+    setProfileFeedback(null);
+
+    try {
+      await profileRepository.updateProfile(
+        nextProfile,
+        getInitials(nextProfile.fullName),
+      );
+
+      if (request === requestNumber.current) {
+        setProfile(nextProfile);
+        setDraftProfile(nextProfile);
+        setIsEditingProfile(false);
+        setProfileFeedback({ type: 'success', text: 'Profile saved.' });
+      }
+    } catch (error) {
+      if (request === requestNumber.current) {
+        const { code, message } = toCommunityError(error);
+
+        // The username is the only value on this form that must be unique.
+        if (code === DUPLICATE_VALUE) {
+          setProfileErrors({ username: 'This username is already taken.' });
+        }
+
+        setProfileFeedback({
+          type: 'error',
+          text:
+            code === DUPLICATE_VALUE
+              ? 'Please choose another username.'
+              : message,
+        });
+      }
+    } finally {
+      savingProfile.current = false;
+      setIsSavingProfile(false);
+    }
   };
 
   const toggleActivity = (activity: FitnessActivity): void => {
@@ -229,49 +301,56 @@ export default function useProfileViewModel(activity: ActivityData) {
     setPreferencesFeedback(null);
   };
 
-  const savePreferences = (): boolean => {
-    if (!hasPreferenceChanges) {
-      setPreferencesFeedback({
-        type: 'success',
-        text: 'Your preferences are already saved.',
-      });
-      return true;
+  const savePreferences = async (): Promise<void> => {
+    if (savingPreferences.current || !hasPreferenceChanges) {
+      return;
     }
 
-    setSavedPreferences({
-      activities: [...draftPreferences.activities],
-      challengeTypes: [...draftPreferences.challengeTypes],
-    });
-    setPreferencesFeedback({
-      type: 'success',
-      text: 'Fitness preferences saved locally for this session.',
-    });
-    return true;
-  };
+    const nextPreferences = draftPreferences;
+    const request = requestNumber.current;
 
-  const resetTransientState = useCallback((): void => {
-    setDraftProfile({ ...profile });
-    setIsEditingProfile(false);
-    setProfileErrors({});
-    setProfileFeedback(null);
-    setDraftPreferences({
-      activities: [...savedPreferences.activities],
-      challengeTypes: [...savedPreferences.challengeTypes],
-    });
+    savingPreferences.current = true;
+    setIsSavingPreferences(true);
     setPreferencesFeedback(null);
-  }, [profile, savedPreferences]);
+
+    try {
+      await profileRepository.savePreferences(nextPreferences);
+
+      if (request === requestNumber.current) {
+        setSavedPreferences(nextPreferences);
+        setPreferencesFeedback({
+          type: 'success',
+          text: 'Fitness preferences saved.',
+        });
+      }
+    } catch (error) {
+      if (request === requestNumber.current) {
+        setPreferencesFeedback({
+          type: 'error',
+          text: toCommunityError(error).message,
+        });
+      }
+    } finally {
+      savingPreferences.current = false;
+      setIsSavingPreferences(false);
+    }
+  };
 
   return {
     activityOptions,
     challengeTypeOptions,
     genderOptions,
+    status,
+    loadError,
+    loadProfile,
     profile,
     draftProfile,
     initials,
-    avatar: profileAvatar,
-    avatarColor: profileAvatarColor,
-    fitnessGoals,
+    avatarUrl,
+    avatarColor,
+    activity,
     isEditingProfile,
+    isSavingProfile,
     profileErrors,
     profileFeedback,
     startEditingProfile,
@@ -285,8 +364,8 @@ export default function useProfileViewModel(activity: ActivityData) {
     toggleActivity,
     toggleChallengeType,
     savePreferences,
+    isSavingPreferences,
     hasPreferenceChanges,
     preferencesFeedback,
-    resetTransientState,
   };
 }

@@ -3,16 +3,97 @@ import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import type { AuthIdentity } from '../models/AuthModel';
 import { validateEmail, validatePassword } from '../models/AuthModel';
-import { authRepository } from '../repositories/authRepository';
+import {
+  cleanProfile,
+  genderOptions,
+  getMissingDetails,
+  readSignUpDetails,
+  validateProfile,
+  type AccountDetails,
+  type RequiredDetail,
+} from '../models/ProfileModel';
+import {
+  authRepository,
+  type PublicUserProfile,
+} from '../repositories/authRepository';
+import { DUPLICATE_VALUE, toCommunityError } from '../repositories/communityErrors';
+import { profileRepository } from '../repositories/profileRepository';
 
 WebBrowser.maybeCompleteAuthSession();
 
-export type AuthScreen = 'Onboarding' | 'Login' | 'Register' | 'ForgotPassword' | 'ResetPassword' | 'Home';
+export type AuthScreen = 'Onboarding' | 'Login' | 'Register' | 'ForgotPassword' | 'ResetPassword' | 'CompleteProfile' | 'Home';
 
 export interface AuthResult {
   success: boolean;
   message: string;
   identity?: AuthIdentity;
+}
+
+export interface RegistrationForm extends AccountDetails {
+  email: string;
+  password: string;
+  confirmPassword: string;
+}
+
+export interface PendingDetails {
+  missing: RequiredDetail[];
+  details: AccountDetails;
+  message: string;
+}
+
+const USERNAME_TAKEN = 'This username is already taken. Please choose another one.';
+
+function pickDetails(
+  details: AccountDetails,
+  fields: RequiredDetail[],
+): Partial<AccountDetails> {
+  return Object.fromEntries(fields.map((field) => [field, details[field]]));
+}
+
+// Saves what the member typed in Register into their users row, and returns
+// what is still missing. A problem here never blocks the login: the member is
+// asked for the missing details instead.
+async function saveSignUpDetails(
+  profile: PublicUserProfile,
+): Promise<PendingDetails> {
+  const saved: AccountDetails = {
+    fullName: profile.full_name ?? '',
+    username: profile.username ?? '',
+    age: profile.age === null ? '' : String(profile.age),
+    gender: genderOptions.find((option) => option === profile.gender) ?? '',
+  };
+  let missing = getMissingDetails(saved);
+  let message = '';
+
+  if (missing.length === 0) {
+    return { missing, details: saved, message };
+  }
+
+  const { data } = await authRepository.getSession();
+  const typed = readSignUpDetails(data.session?.user.user_metadata ?? {});
+  const details = { ...saved, ...pickDetails(typed, missing) };
+  const errors = validateProfile(details);
+  const ready = missing.filter((field) => !errors[field]);
+
+  // The username is saved separately, because someone else may have taken it.
+  const steps: RequiredDetail[][] = [
+    ready.filter((field) => field !== 'username'),
+    ready.filter((field) => field === 'username'),
+  ];
+
+  for (const fields of steps) {
+    if (fields.length === 0) continue;
+
+    try {
+      await profileRepository.saveAccountDetails(pickDetails(details, fields));
+      missing = missing.filter((field) => !fields.includes(field));
+    } catch (error) {
+      const { code, message: text } = toCommunityError(error);
+      message = code === DUPLICATE_VALUE ? USERNAME_TAKEN : text;
+    }
+  }
+
+  return { missing, details, message };
 }
 
 interface AuthErrorDetails {
@@ -50,13 +131,32 @@ function logAuthError(context: string, error: unknown): void {
   }
 }
 
+const EMAIL_REGISTERED_MESSAGE =
+  'This email is already registered. Log in, continue with Google, or reset your password.';
+
+// Supabase's own error codes for a refused registration.
+const REGISTRATION_MESSAGES: Record<string, string> = {
+  over_email_send_rate_limit:
+    'Too many confirmation emails were sent. Your account was not created. Please try again in about an hour.',
+  over_request_rate_limit:
+    'Too many attempts. Please wait a few minutes and try again.',
+  email_address_not_authorized:
+    'Confirmation emails cannot be sent to this address yet. Your account was not created.',
+  email_address_invalid: 'This email address is not accepted. Please use another one.',
+  signup_disabled: 'New registrations are turned off at the moment.',
+  email_provider_disabled: 'Registration with email is turned off at the moment.',
+};
+
 function registrationErrorMessage(error: unknown): string {
   const details = authErrorDetails(error);
   const code = details.code?.toLowerCase() ?? '';
   const message = details.message.toLowerCase();
+  if (REGISTRATION_MESSAGES[code]) {
+    return REGISTRATION_MESSAGES[code];
+  }
   if (code === 'user_already_exists' || code === 'email_exists'
     || message.includes('already registered') || message.includes('already been registered')) {
-    return 'This email is already registered. Please log in.';
+    return EMAIL_REGISTERED_MESSAGE;
   }
   if (code === 'redirect_to_not_allowed' || code === 'redirect_url_not_allowed'
     || (message.includes('redirect') && (message.includes('allow') || message.includes('not permitted')))) {
@@ -83,7 +183,9 @@ function registrationErrorMessage(error: unknown): string {
   if (details.status && details.status >= 500) {
     return 'The authentication service could not complete your request. Please try again later.';
   }
-  return 'We could not create your account. Please check your details and try again.';
+  return `We could not create your account. Please try again later.${
+    code ? ` (Reason: ${code})` : ''
+  }`;
 }
 
 function authErrorMessage(error: unknown): string {
@@ -152,6 +254,7 @@ export default function useAuthViewModel() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
   const [authNoticeIsError, setAuthNoticeIsError] = useState(true);
+  const [pendingDetails, setPendingDetails] = useState<PendingDetails | null>(null);
   const hydrationRef = useRef<{
     userId: string;
     promise: Promise<AuthIdentity>;
@@ -160,6 +263,8 @@ export default function useAuthViewModel() {
   const currentUserRef = useRef<AuthIdentity | null>(null);
   const authCodeExchangesRef = useRef<Map<string, Promise<void>>>(new Map());
   const passwordRecoveryActiveRef = useRef(false);
+  // A ref changes immediately, so a fast double tap cannot register twice.
+  const registeringRef = useRef(false);
   const authCallbackHandlerRef = useRef<(url: string) => Promise<void>>(async () => undefined);
 
   const showLogin = (): void => {
@@ -201,6 +306,14 @@ export default function useAuthViewModel() {
         throw new Error('This account is not active. Contact support for help.');
       }
 
+      const pendingProfile = await saveSignUpDetails(profile);
+      if (passwordRecoveryActiveRef.current) {
+        throw new Error('Password recovery is active.');
+      }
+      if (hydrationRef.current?.userId !== userId) {
+        throw new Error('Authentication changed while loading the account.');
+      }
+
       const email = authEmail.trim();
       const name = profile.full_name?.trim()
         || profile.display_name?.trim()
@@ -220,7 +333,13 @@ export default function useAuthViewModel() {
       setCurrentUser(identity);
       setAuthNotice('');
       setAuthNoticeIsError(true);
-      setAuthScreen('Home');
+      if (pendingProfile.missing.length > 0) {
+        setPendingDetails(pendingProfile);
+        setAuthScreen('CompleteProfile');
+      } else {
+        setPendingDetails(null);
+        setAuthScreen('Home');
+      }
       return identity;
     })();
 
@@ -348,6 +467,7 @@ export default function useAuthViewModel() {
           hydratedUserIdRef.current = null;
           currentUserRef.current = null;
           setCurrentUser(null);
+          setPendingDetails(null);
           setAuthNotice('');
           setAuthNoticeIsError(true);
           setAuthScreen('Login');
@@ -433,14 +553,23 @@ export default function useAuthViewModel() {
     }
   };
 
-  const register = async (
-    name: string,
-    email: string,
-    password: string,
-    confirmPassword: string,
-  ): Promise<AuthResult> => {
-    if (!name.trim() || !email.trim() || !password || !confirmPassword) {
+  const register = async (form: RegistrationForm): Promise<AuthResult> => {
+    const { email, password, confirmPassword } = form;
+    const details = cleanProfile<AccountDetails>({
+      fullName: form.fullName,
+      username: form.username,
+      age: form.age,
+      gender: form.gender,
+    });
+    if (
+      getMissingDetails(details).length > 0
+      || !email.trim() || !password || !confirmPassword
+    ) {
       return { success: false, message: 'Please fill in all fields.' };
+    }
+    const [detailError] = Object.values(validateProfile(details));
+    if (detailError) {
+      return { success: false, message: detailError };
     }
     if (!validateEmail(email)) {
       return { success: false, message: 'Please enter a valid email address.' };
@@ -452,13 +581,25 @@ export default function useAuthViewModel() {
       return { success: false, message: 'Passwords do not match.' };
     }
 
+    if (registeringRef.current) {
+      return { success: false, message: 'Creating your account...' };
+    }
+
+    registeringRef.current = true;
     setIsSubmitting(true);
     setAuthNotice('');
     setAuthNoticeIsError(true);
     let authAccountCreated = false;
     try {
-      const { data, error } = await authRepository.signUp(name, email, password);
+      const { data, error } = await authRepository.signUp(details, email, password);
       if (error || !data.user) throw error ?? new Error('Account was not created');
+
+      // Supabase answers like this, without an error, when the email already
+      // has an account. Nothing was saved and no email was sent.
+      if (!data.session && data.user.identities?.length === 0) {
+        return { success: false, message: EMAIL_REGISTERED_MESSAGE };
+      }
+
       authAccountCreated = true;
 
       if (!data.session) {
@@ -474,7 +615,7 @@ export default function useAuthViewModel() {
       const identity = await hydrateUser(
         data.user.id,
         data.user.email ?? email,
-        name.trim(),
+        details.fullName,
       );
       return { success: true, message: 'Account created successfully!', identity };
     } catch (error) {
@@ -490,6 +631,44 @@ export default function useAuthViewModel() {
         setAuthScreen('Login');
       }
       return { success: false, message };
+    } finally {
+      registeringRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  // Saves the details asked for after a login. Only the missing ones are sent.
+  const completeProfile = async (
+    values: AccountDetails,
+  ): Promise<AuthResult> => {
+    if (!pendingDetails) {
+      return { success: false, message: 'Please log in again.' };
+    }
+
+    const { missing } = pendingDetails;
+    const details = cleanProfile(values);
+    const errors = validateProfile(details);
+    const invalid = missing.find((field) => errors[field]);
+    if (invalid) {
+      return { success: false, message: errors[invalid] ?? '' };
+    }
+
+    setIsSubmitting(true);
+    try {
+      await profileRepository.saveAccountDetails(pickDetails(details, missing));
+      if (missing.includes('fullName') && currentUserRef.current) {
+        currentUserRef.current = { ...currentUserRef.current, name: details.fullName };
+        setCurrentUser(currentUserRef.current);
+      }
+      setPendingDetails(null);
+      setAuthScreen('Home');
+      return { success: true, message: 'Profile completed.' };
+    } catch (error) {
+      const { code, message } = toCommunityError(error);
+      return {
+        success: false,
+        message: code === DUPLICATE_VALUE ? USERNAME_TAKEN : message,
+      };
     } finally {
       setIsSubmitting(false);
     }
@@ -624,6 +803,8 @@ export default function useAuthViewModel() {
     showOnboarding,
     login,
     register,
+    pendingDetails,
+    completeProfile,
     forgotPassword,
     requestPasswordReset,
     resetPassword,

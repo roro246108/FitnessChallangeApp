@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   ScrollView,
   StyleSheet,
@@ -38,6 +39,8 @@ interface ProfileLevelInfo {
 interface ProfileScreenProps {
   colors: Colors;
   darkMode: boolean;
+  // App.tsx still passes the next seven values. Profile ignores them and shows
+  // the user's own records from Supabase instead.
   activity: ActivityData;
   activeChallenges: Challenge[];
   achievements: Achievement[];
@@ -130,23 +133,17 @@ function ProfileAvatar({
 export default function ProfileScreen({
   colors,
   darkMode,
-  activity,
-  activeChallenges,
-  achievements,
-  levelInfo,
-  unlockedAchievements,
-  totalAchievements,
-  totalPoints,
   vm,
   onBack,
   onNavigate,
   onToggleTheme,
   onLogout,
 }: ProfileScreenProps) {
-  const initialized = useRef(false);
   const [logoutMessage, setLogoutMessage] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
-  const resetTransientState = vm.resetTransientState;
+  const loadProfile = vm.loadProfile;
+  const isReady = vm.status === 'ready';
+  const { stats, level, fitnessGoals, activeChallenges, badges } = vm.activity;
 
   const handleLogout = async (): Promise<void> => {
     if (isLoggingOut) return;
@@ -159,17 +156,12 @@ export default function ProfileScreen({
     }
   };
 
+  // Loads the latest saved data every time Profile is opened.
   useEffect(() => {
-    if (initialized.current) {
-      return;
-    }
-
-    initialized.current = true;
-    resetTransientState();
-  }, [resetTransientState]);
+    void loadProfile();
+  }, [loadProfile]);
 
   const goalAccentColors = [colors.primary, colors.lavender, colors.lime];
-  const achievementPreview = achievements.slice(0, 4);
 
   const inputStyle = {
     color: colors.text,
@@ -181,7 +173,7 @@ export default function ProfileScreen({
     field: ProfileTextField,
     value: string,
     placeholder: string,
-    keyboardType: 'default' | 'numeric' | 'email-address' = 'default',
+    keyboardType: 'default' | 'numeric' = 'default',
     autoCapitalize: 'none' | 'sentences' | 'words' = 'sentences',
   ) => {
     const error = vm.profileErrors[field];
@@ -195,6 +187,7 @@ export default function ProfileScreen({
         <TextInput
           accessibilityLabel={label}
           value={value}
+          editable={!vm.isSavingProfile}
           onChangeText={(text) => vm.updateDraftField(field, text)}
           placeholder={placeholder}
           placeholderTextColor={colors.muted}
@@ -331,7 +324,7 @@ export default function ProfileScreen({
             <Text
               style={[styles.headerStreakText, { color: colors.text }]}
             >
-              {activity.streak}d
+              {isReady ? `${stats.streak}d` : '–'}
             </Text>
           </View>
         </View>
@@ -340,747 +333,833 @@ export default function ProfileScreen({
           Progress, goals, and preferences in one place.
         </Text>
 
-        <View style={[styles.heroCard, { backgroundColor: colors.primary }]}>
-          <View style={styles.heroInfo}>
-            <ProfileAvatar
-              avatar={vm.avatar}
-              initials={vm.initials}
-              name={vm.profile.fullName}
-              color={vm.avatarColor}
-              borderColor={colors.lime}
-            />
-
-            <View style={styles.heroDetails}>
-              <Text numberOfLines={1} style={styles.heroName}>
-                {vm.profile.fullName}
-              </Text>
-              <Text numberOfLines={1} style={styles.heroUsername}>
-                @{vm.profile.username}
-              </Text>
-              <View
-                style={[
-                  styles.heroBadge,
-                  { backgroundColor: colors.lime },
-                ]}
-              >
-                <Text style={styles.heroBadgeText}>
-                  LEVEL {levelInfo.level.level} ·{' '}
-                  {levelInfo.level.title.toUpperCase()}
-                </Text>
-              </View>
-            </View>
-          </View>
-
-          <View style={styles.levelProgressBlock}>
-            <View style={styles.levelProgressHeader}>
-              <Text style={styles.levelProgressLabel}>Level progress</Text>
-              <Text style={styles.levelProgressValue}>
-                {levelInfo.pointsLabel}
-              </Text>
-            </View>
-
-            <View style={styles.levelTrack}>
-              <View
-                style={[
-                  styles.levelFill,
-                  {
-                    width: `${Math.min(100, levelInfo.progress)}%`,
-                    backgroundColor: colors.lime,
-                  },
-                ]}
-              />
-            </View>
-
-            <Text style={styles.levelHint}>
-              {levelInfo.nextLevel
-                ? `${levelInfo.pointsToNextLevel.toLocaleString()} pts to Level ${levelInfo.nextLevel.level}`
-                : 'Top level reached'}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionHeading}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Profile Information
-            </Text>
-            <Text style={[styles.sectionHint, { color: colors.muted }]}>
-              Your basic details and contact information.
-            </Text>
-          </View>
-
-          {!vm.isEditingProfile ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel="Edit profile"
-              activeOpacity={0.8}
-              onPress={vm.startEditingProfile}
-              style={[
-                styles.editButton,
-                { backgroundColor: colors.primary },
-              ]}
-            >
-              <Text style={[styles.editButtonText, { color: colors.lime }]}>
-                Edit Profile
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {vm.isEditingProfile ? (
+        {vm.status === 'loading' ? (
           <View
+            accessibilityLabel="Loading profile"
             style={[
               styles.card,
+              styles.stateCard,
               { backgroundColor: colors.card, borderColor: colors.track },
             ]}
           >
-            {renderInputField(
-              'Full name',
-              'fullName',
-              vm.draftProfile.fullName,
-              'Enter your full name',
-            )}
+            <ActivityIndicator color={colors.primary} />
+            <Text style={[styles.stateText, { color: colors.muted }]}>
+              Loading your profile...
+            </Text>
+          </View>
+        ) : null}
 
-            {renderInputField(
-              'Username',
-              'username',
-              vm.draftProfile.username,
-              'Enter a username',
-              'default',
-              'none',
-            )}
-
-            {renderInputField(
-              'Email',
-              'email',
-              vm.draftProfile.email,
-              'Enter your email address',
-              'email-address',
-              'none',
-            )}
-
-            <View style={styles.ageField}>
-              {renderInputField(
-                'Age (optional)',
-                'age',
-                vm.draftProfile.age,
-                'e.g. 22',
-                'numeric',
-                'none',
-              )}
-            </View>
-
-            <View style={styles.field}>
-              <Text style={[styles.fieldLabel, { color: colors.muted }]}>
-                Gender (optional)
+        {vm.status === 'error' ? (
+          <View
+            accessibilityRole="alert"
+            style={[
+              styles.card,
+              styles.stateCard,
+              { backgroundColor: colors.card, borderColor: colors.track },
+            ]}
+          >
+            <Text style={[styles.preferenceTitle, { color: colors.text }]}>
+              Profile could not be loaded
+            </Text>
+            <Text style={[styles.stateText, { color: colors.muted }]}>
+              {vm.loadError}
+            </Text>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel="Try again"
+              activeOpacity={0.8}
+              onPress={() => void loadProfile()}
+              style={[styles.editButton, { backgroundColor: colors.primary }]}
+            >
+              <Text style={[styles.editButtonText, { color: colors.lime }]}>
+                Try again
               </Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
 
-              <View style={styles.chips}>
-                {vm.genderOptions.map((gender) =>
-                  renderChip(
-                    gender,
-                    vm.draftProfile.gender === gender,
-                    () =>
-                      vm.updateDraftProfile({
-                        gender:
-                          vm.draftProfile.gender === gender ? '' : gender,
-                      }),
-                  ),
-                )}
+        {isReady ? (
+          <    >
+            <View style={[styles.heroCard, { backgroundColor: colors.primary }]}>
+              <View style={styles.heroInfo}>
+                <ProfileAvatar
+                  key={vm.avatarUrl}
+                  avatar={vm.avatarUrl ? { uri: vm.avatarUrl } : undefined}
+                  initials={vm.initials}
+                  name={vm.profile.fullName}
+                  color={vm.avatarColor}
+                  borderColor={colors.lime}
+                />
+
+                <View style={styles.heroDetails}>
+                  <Text numberOfLines={1} style={styles.heroName}>
+                    {vm.profile.fullName}
+                  </Text>
+                  <Text numberOfLines={1} style={styles.heroUsername}>
+                    {vm.profile.username
+                      ? `@${vm.profile.username}`
+                      : 'No username yet'}
+                  </Text>
+                  <View
+                    style={[
+                      styles.heroBadge,
+                      { backgroundColor: colors.lime },
+                    ]}
+                  >
+                    <Text style={styles.heroBadgeText}>
+                      LEVEL {level.level.level} ·{' '}
+                      {level.level.title.toUpperCase()}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              <View style={styles.levelProgressBlock}>
+                <View style={styles.levelProgressHeader}>
+                  <Text style={styles.levelProgressLabel}>Level progress</Text>
+                  <Text style={styles.levelProgressValue}>
+                    {level.pointsLabel}
+                  </Text>
+                </View>
+
+                <View style={styles.levelTrack}>
+                  <View
+                    style={[
+                      styles.levelFill,
+                      {
+                        width: `${Math.min(100, level.progress)}%`,
+                        backgroundColor: colors.lime,
+                      },
+                    ]}
+                  />
+                </View>
+
+                <Text style={styles.levelHint}>
+                  {level.nextLevel
+                    ? `${level.pointsToNextLevel.toLocaleString()} pts to Level ${level.nextLevel.level}`
+                    : 'Top level reached'}
+                </Text>
               </View>
             </View>
 
-            {renderFeedback(vm.profileFeedback)}
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionHeading}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  Profile Information
+                </Text>
+                <Text style={[styles.sectionHint, { color: colors.muted }]}>
+                  Your basic details and contact information.
+                </Text>
+              </View>
 
-            <View style={styles.actionRow}>
-              <TouchableOpacity
-                accessibilityRole="button"
-                activeOpacity={0.8}
-                onPress={vm.cancelEditingProfile}
+              {!vm.isEditingProfile ? (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit profile"
+                  activeOpacity={0.8}
+                  onPress={vm.startEditingProfile}
+                  style={[
+                    styles.editButton,
+                    { backgroundColor: colors.primary },
+                  ]}
+                >
+                  <Text style={[styles.editButtonText, { color: colors.lime }]}>
+                    Edit Profile
+                  </Text>
+                </TouchableOpacity>
+              ) : null}
+            </View>
+
+            {vm.isEditingProfile ? (
+              <View
                 style={[
-                  styles.secondaryButton,
-                  { borderColor: colors.track },
+                  styles.card,
+                  { backgroundColor: colors.card, borderColor: colors.track },
                 ]}
               >
-                <Text
-                  style={[styles.secondaryButtonText, { color: colors.text }]}
-                >
-                  Cancel
+                {renderInputField(
+                  'Full name',
+                  'fullName',
+                  vm.draftProfile.fullName,
+                  'Enter your full name',
+                )}
+
+                {renderInputField(
+                  'Username',
+                  'username',
+                  vm.draftProfile.username,
+                  'Enter a username',
+                  'default',
+                  'none',
+                )}
+
+                <View style={styles.field}>
+                  <Text style={[styles.fieldLabel, { color: colors.muted }]}>
+                    Email (used to log in, cannot be changed here)
+                  </Text>
+                  <Text
+                    style={[
+                      styles.input,
+                      styles.readOnlyInput,
+                      {
+                        color: colors.muted,
+                        backgroundColor: colors.background,
+                        borderColor: colors.track,
+                      },
+                    ]}
+                  >
+                    {vm.profile.email}
+                  </Text>
+                </View>
+
+                <View style={styles.ageField}>
+                  {renderInputField(
+                    'Age',
+                    'age',
+                    vm.draftProfile.age,
+                    'e.g. 22',
+                    'numeric',
+                    'none',
+                  )}
+                </View>
+
+                <View style={styles.field}>
+                  <Text style={[styles.fieldLabel, { color: colors.muted }]}>
+                    Gender
+                  </Text>
+
+                  <View style={styles.chips}>
+                    {vm.genderOptions.map((gender) =>
+                      renderChip(
+                        gender,
+                        vm.draftProfile.gender === gender,
+                        () => vm.updateDraftProfile({ gender }),
+                      ),
+                    )}
+                  </View>
+
+                  {vm.profileErrors.gender ? (
+                    <Text style={styles.fieldError}>
+                      {vm.profileErrors.gender}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {renderFeedback(vm.profileFeedback)}
+
+                <View style={styles.actionRow}>
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    activeOpacity={0.8}
+                    disabled={vm.isSavingProfile}
+                    onPress={vm.cancelEditingProfile}
+                    style={[
+                      styles.secondaryButton,
+                      { borderColor: colors.track },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.secondaryButtonText, { color: colors.text }]}
+                    >
+                      Cancel
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      disabled: vm.isSavingProfile,
+                      busy: vm.isSavingProfile,
+                    }}
+                    activeOpacity={0.8}
+                    disabled={vm.isSavingProfile}
+                    onPress={() => void vm.saveProfile()}
+                    style={[
+                      styles.primaryButton,
+                      { backgroundColor: colors.primary },
+                      vm.isSavingProfile && styles.buttonDisabled,
+                    ]}
+                  >
+                    <Text
+                      style={[styles.primaryButtonText, { color: colors.lime }]}
+                    >
+                      {vm.isSavingProfile ? 'Saving...' : 'Save Changes'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ) : (
+              <View
+                style={[
+                  styles.card,
+                  styles.infoCard,
+                  { backgroundColor: colors.card, borderColor: colors.track },
+                ]}
+              >
+                {renderInfoRow('Full name', vm.profile.fullName)}
+                {renderInfoRow(
+                  'Username',
+                  vm.profile.username ? `@${vm.profile.username}` : '',
+                )}
+                {renderInfoRow('Email', vm.profile.email)}
+                {renderInfoRow('Age', vm.profile.age)}
+                {renderInfoRow('Gender', vm.profile.gender)}
+
+                {renderFeedback(vm.profileFeedback)}
+              </View>
+            )}
+
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionHeading}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  Fitness Snapshot
                 </Text>
-              </TouchableOpacity>
+                <Text style={[styles.sectionHint, { color: colors.muted }]}>
+                  Your progress at a glance.
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.snapshotGrid}>
+              {[
+                {
+                  icon: '🔥',
+                  value: `${stats.streak}d`,
+                  label: 'Day streak',
+                },
+                {
+                  icon: '★',
+                  value: stats.totalPoints.toLocaleString(),
+                  label: 'Total points',
+                },
+                {
+                  icon: '◷',
+                  value: `${stats.minutesToday}m`,
+                  label: 'Active today',
+                },
+                {
+                  icon: '⚑',
+                  value: `${activeChallenges.length}`,
+                  label: 'Active challenges',
+                },
+              ].map((item) => (
+                <View
+                  key={item.label}
+                  style={[
+                    styles.snapshotCard,
+                    { backgroundColor: colors.card, borderColor: colors.track },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.snapshotIcon,
+                      { backgroundColor: colors.primary },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.snapshotIconText,
+                        { color: colors.lime },
+                      ]}
+                    >
+                      {item.icon}
+                    </Text>
+                  </View>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.snapshotValue, { color: colors.text }]}
+                  >
+                    {item.value}
+                  </Text>
+                  <Text
+                    numberOfLines={1}
+                    style={[styles.snapshotLabel, { color: colors.muted }]}
+                  >
+                    {item.label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionHeading}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  My Fitness Goals
+                </Text>
+                <Text style={[styles.sectionHint, { color: colors.muted }]}>
+                  Targets based on today’s activity.
+                </Text>
+              </View>
 
               <TouchableOpacity
                 accessibilityRole="button"
+                accessibilityLabel="Open fitness goals"
                 activeOpacity={0.8}
-                onPress={vm.saveProfile}
+                onPress={() => onNavigate('My Goals')}
+                style={[styles.compactAction, { backgroundColor: colors.primary }]}
+              >
+                <Text style={[styles.compactActionText, { color: colors.lime }]}>
+                  + Log
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View
+              style={[
+                styles.card,
+                styles.goalsCard,
+                { backgroundColor: colors.card, borderColor: colors.track },
+              ]}
+            >
+              {fitnessGoals.map((goal, index) => (
+                <View
+                  key={goal.id}
+                  style={[
+                    styles.goalRow,
+                    index > 0 && {
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: colors.track,
+                    },
+                  ]}
+                >
+                  <View style={styles.goalTopRow}>
+                    <View
+                      style={[
+                        styles.goalIcon,
+                        { backgroundColor: colors.background },
+                      ]}
+                    >
+                      <Text style={styles.goalIconText}>{goal.icon}</Text>
+                    </View>
+
+                    <View style={styles.goalCopy}>
+                      <Text
+                        style={[styles.goalLabel, { color: colors.text }]}
+                      >
+                        {goal.label}
+                      </Text>
+                      <Text
+                        style={[styles.goalValue, { color: colors.text }]}
+                      >
+                        {goal.currentLabel}
+                        {goal.targetLabel ? (
+                          <Text style={{ color: colors.muted }}>
+                            {' '}
+                            of {goal.targetLabel}
+                          </Text>
+                        ) : null}
+                      </Text>
+                    </View>
+
+                    {goal.progress !== undefined ? (
+                      <Text
+                        style={[
+                          styles.goalPercent,
+                          {
+                            color:
+                              goalAccentColors[index % goalAccentColors.length],
+                          },
+                        ]}
+                      >
+                        {goal.progress}%
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  {goal.progress !== undefined ? (
+                    <View
+                      style={[
+                        styles.goalTrack,
+                        { backgroundColor: colors.background },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.goalFill,
+                          {
+                            width: `${goal.progress}%`,
+                            backgroundColor:
+                              goalAccentColors[index % goalAccentColors.length],
+                          },
+                        ]}
+                      />
+                    </View>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionHeading}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  Activity Highlights
+                </Text>
+                <Text style={[styles.sectionHint, { color: colors.muted }]}>
+                  Today’s activity and what you are working toward.
+                </Text>
+              </View>
+
+            </View>
+
+            <View
+              style={[
+                styles.highlightCard,
+                { backgroundColor: colors.card, borderColor: colors.track },
+              ]}
+            >
+              <View
+                style={[
+                  styles.highlightIcon,
+                  { backgroundColor: colors.background },
+                ]}
+              >
+                <Text style={styles.highlightIconText}>🏃</Text>
+              </View>
+
+              <View style={styles.highlightCopy}>
+                <Text style={[styles.highlightCaption, { color: colors.lavender }]}>
+                  TODAY’S ACTIVITY
+                </Text>
+                <Text style={[styles.highlightTitle, { color: colors.text }]}>
+                  {stats.todayLabel}
+                </Text>
+                <Text style={[styles.highlightMeta, { color: colors.muted }]}>
+                  {stats.caloriesToday.toLocaleString()} kcal
+                </Text>
+              </View>
+            </View>
+
+            {activeChallenges.slice(0, 2).map((challenge) => (
+              <TouchableOpacity
+                key={challenge.id}
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${challenge.title}`}
+                activeOpacity={0.78}
+                onPress={() => onNavigate('Challenges')}
+                style={[
+                  styles.highlightCard,
+                  { backgroundColor: colors.card, borderColor: colors.track },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.highlightIcon,
+                    { backgroundColor: colors.lime },
+                  ]}
+                >
+                  <Text style={styles.highlightIconText}>{challenge.icon}</Text>
+                </View>
+
+                <View style={styles.highlightCopy}>
+                  <Text
+                    style={[styles.highlightCaption, { color: colors.lavender }]}
+                  >
+                    ACTIVE CHALLENGE
+                  </Text>
+                  <Text style={[styles.highlightTitle, { color: colors.text }]}>
+                    {challenge.title}
+                  </Text>
+                  <Text style={[styles.highlightMeta, { color: colors.muted }]}>
+                    Day {challenge.day} of {challenge.totalDays} ·{' '}
+                    {challenge.reward} pts
+                  </Text>
+
+                  <View
+                    style={[
+                      styles.highlightTrack,
+                      { backgroundColor: colors.background },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.highlightFill,
+                        {
+                          width: `${challenge.progress}%`,
+                          backgroundColor: colors.primary,
+                        },
+                      ]}
+                    />
+                  </View>
+                </View>
+
+                <Text style={[styles.highlightChevron, { color: colors.muted }]}>
+                  ›
+                </Text>
+              </TouchableOpacity>
+            ))}
+
+            {activeChallenges.length === 0 ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Browse challenges"
+                activeOpacity={0.78}
+                onPress={() => onNavigate('Challenges')}
+                style={[
+                  styles.highlightCard,
+                  { backgroundColor: colors.card, borderColor: colors.track },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.highlightIcon,
+                    { backgroundColor: colors.background },
+                  ]}
+                >
+                  <Text style={styles.highlightIconText}>⚑</Text>
+                </View>
+
+                <View style={styles.highlightCopy}>
+                  <Text style={[styles.highlightTitle, { color: colors.text }]}>
+                    No active challenge
+                  </Text>
+                  <Text style={[styles.highlightMeta, { color: colors.muted }]}>
+                    Browse challenges to start your next streak.
+                  </Text>
+                </View>
+
+                <Text style={[styles.highlightChevron, { color: colors.muted }]}>
+                  ›
+                </Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <View style={[styles.sectionHeader, styles.sectionHeaderSpaced]}>
+              <View style={styles.sectionHeading}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  Achievements
+                </Text>
+                <Text style={[styles.sectionHint, { color: colors.muted }]}>
+                  Milestones you have unlocked.
+                </Text>
+              </View>
+
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="View all achievements"
+                activeOpacity={0.75}
+                onPress={() => onNavigate('Leaderboard')}
+              >
+                <Text style={[styles.sectionAction, { color: colors.lavender }]}>
+                  View all
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <View
+              style={[
+                styles.card,
+                styles.achievementsCard,
+                { backgroundColor: colors.card, borderColor: colors.track },
+              ]}
+            >
+              <View style={styles.achievementsSummary}>
+                <View style={styles.achievementsSummaryCopy}>
+                  <Text
+                    style={[styles.achievementsValue, { color: colors.text }]}
+                  >
+                    {vm.activity.earnedBadges}/{vm.activity.totalBadges}
+                  </Text>
+                  <Text
+                    style={[styles.achievementsLabel, { color: colors.muted }]}
+                  >
+                    badges earned
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.achievementsTrack,
+                    { backgroundColor: colors.background },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.achievementsFill,
+                      {
+                        width: `${
+                          vm.activity.totalBadges > 0
+                            ? Math.round(
+                                (vm.activity.earnedBadges /
+                                  vm.activity.totalBadges) *
+                                  100,
+                              )
+                            : 0
+                        }%`,
+                        backgroundColor: colors.primary,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+
+              {badges.length > 0 ? (
+                <View style={styles.achievementGrid}>
+                  {badges.map((achievement) => (
+                    <View key={achievement.id} style={styles.achievementTile}>
+                      <View
+                        style={[
+                          styles.achievementIcon,
+                          {
+                            backgroundColor: achievement.unlocked
+                              ? colors.lime
+                              : colors.background,
+                            borderColor: achievement.unlocked
+                              ? colors.lime
+                              : colors.track,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.achievementIconText,
+                            !achievement.unlocked && styles.achievementLocked,
+                          ]}
+                        >
+                          {achievement.icon}
+                        </Text>
+                      </View>
+                      <Text
+                        numberOfLines={2}
+                        style={[
+                          styles.achievementTitle,
+                          {
+                            color: achievement.unlocked
+                              ? colors.text
+                              : colors.muted,
+                          },
+                        ]}
+                      >
+                        {achievement.title}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Text style={[styles.achievementsEmpty, { color: colors.muted }]}>
+                  No badges are available yet.
+                </Text>
+              )}
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionHeading}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                  Fitness Preferences
+                </Text>
+                <Text style={[styles.sectionHint, { color: colors.muted }]}>
+                  Pick the activities and challenges you enjoy most.
+                </Text>
+              </View>
+
+              {vm.hasPreferenceChanges ? (
+                <View
+                  style={[
+                    styles.unsavedBadge,
+                    { backgroundColor: colors.card, borderColor: colors.track },
+                  ]}
+                >
+                  <View
+                    style={[styles.noteDot, { backgroundColor: colors.lavender }]}
+                  />
+                  <Text
+                    style={[styles.unsavedBadgeText, { color: colors.lavender }]}
+                  >
+                    UNSAVED
+                  </Text>
+                </View>
+              ) : (
+                <View
+                  style={[
+                    styles.unsavedBadge,
+                    { backgroundColor: colors.card, borderColor: colors.track },
+                  ]}
+                >
+                  <View
+                    style={[styles.noteDot, { backgroundColor: colors.lime }]}
+                  />
+                  <Text
+                    style={[styles.unsavedBadgeText, { color: colors.lime }]}
+                  >
+                    SAVED
+                  </Text>
+                </View>
+              )}
+            </View>
+
+            <View
+              style={[
+                styles.card,
+                { backgroundColor: colors.card, borderColor: colors.track },
+              ]}
+            >
+              <Text style={[styles.preferenceTitle, { color: colors.text }]}>
+                Preferred activities
+              </Text>
+              <Text style={[styles.preferenceHint, { color: colors.muted }]}>
+                Select all that apply.
+              </Text>
+
+              <View style={styles.chips}>
+                {vm.activityOptions.map((activityOption) =>
+                  renderChip(
+                    activityOption,
+                    vm.selectedActivities.includes(activityOption),
+                    () => vm.toggleActivity(activityOption),
+                  ),
+                )}
+              </View>
+
+              <View
+                style={[styles.divider, { backgroundColor: colors.track }]}
+              />
+
+              <Text style={[styles.preferenceTitle, { color: colors.text }]}>
+                Challenge types
+              </Text>
+              <Text style={[styles.preferenceHint, { color: colors.muted }]}>
+                Choose the formats that keep you motivated.
+              </Text>
+
+              <View style={styles.chips}>
+                {vm.challengeTypeOptions.map((challengeTypeOption) =>
+                  renderChip(
+                    challengeTypeOption,
+                    vm.selectedChallengeTypes.includes(challengeTypeOption),
+                    () => vm.toggleChallengeType(challengeTypeOption),
+                  ),
+                )}
+              </View>
+
+              {renderFeedback(vm.preferencesFeedback)}
+
+              <TouchableOpacity
+                accessibilityRole="button"
+                accessibilityLabel="Save preferences"
+                accessibilityState={{
+                  disabled: !vm.hasPreferenceChanges || vm.isSavingPreferences,
+                  busy: vm.isSavingPreferences,
+                }}
+                activeOpacity={0.8}
+                disabled={!vm.hasPreferenceChanges || vm.isSavingPreferences}
+                onPress={() => void vm.savePreferences()}
                 style={[
                   styles.primaryButton,
+                  styles.fullWidthButton,
                   { backgroundColor: colors.primary },
+                  (!vm.hasPreferenceChanges || vm.isSavingPreferences) &&
+                    styles.buttonDisabled,
                 ]}
               >
                 <Text
                   style={[styles.primaryButtonText, { color: colors.lime }]}
                 >
-                  Save Changes
+                  {vm.isSavingPreferences ? 'Saving...' : 'Save Preferences'}
                 </Text>
               </TouchableOpacity>
             </View>
-          </View>
-        ) : (
-          <View
-            style={[
-              styles.card,
-              styles.infoCard,
-              { backgroundColor: colors.card, borderColor: colors.track },
-            ]}
-          >
-            {renderInfoRow('Full name', vm.profile.fullName)}
-            {renderInfoRow('Username', `@${vm.profile.username}`)}
-            {renderInfoRow('Email', vm.profile.email)}
-            {renderInfoRow('Age', vm.profile.age)}
-            {renderInfoRow('Gender', vm.profile.gender)}
 
-            {renderFeedback(vm.profileFeedback)}
-          </View>
-        )}
-
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionHeading}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Fitness Snapshot
-            </Text>
-            <Text style={[styles.sectionHint, { color: colors.muted }]}>
-              Your progress at a glance.
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.snapshotGrid}>
-          {[
-            {
-              icon: '🔥',
-              value: `${activity.streak}d`,
-              label: 'Day streak',
-            },
-            {
-              icon: '★',
-              value: totalPoints.toLocaleString(),
-              label: 'Total points',
-            },
-            {
-              icon: '◷',
-              value: `${activity.workoutMinutes}m`,
-              label: 'Active today',
-            },
-            {
-              icon: '⚑',
-              value: `${activeChallenges.length}`,
-              label: 'Active challenges',
-            },
-          ].map((item) => (
-            <View
-              key={item.label}
-              style={[
-                styles.snapshotCard,
-                { backgroundColor: colors.card, borderColor: colors.track },
-              ]}
-            >
-              <View
-                style={[
-                  styles.snapshotIcon,
-                  { backgroundColor: colors.primary },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.snapshotIconText,
-                    { color: colors.lime },
-                  ]}
-                >
-                  {item.icon}
-                </Text>
-              </View>
-              <Text
-                numberOfLines={1}
-                style={[styles.snapshotValue, { color: colors.text }]}
-              >
-                {item.value}
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[styles.snapshotLabel, { color: colors.muted }]}
-              >
-                {item.label}
-              </Text>
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionHeading}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              My Fitness Goals
-            </Text>
-            <Text style={[styles.sectionHint, { color: colors.muted }]}>
-              Targets based on today’s activity.
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Open fitness goals"
-            activeOpacity={0.8}
-            onPress={() => onNavigate('My Goals')}
-            style={[styles.compactAction, { backgroundColor: colors.primary }]}
-          >
-            <Text style={[styles.compactActionText, { color: colors.lime }]}>
-              + Log
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View
-          style={[
-            styles.card,
-            styles.goalsCard,
-            { backgroundColor: colors.card, borderColor: colors.track },
-          ]}
-        >
-          {vm.fitnessGoals.map((goal, index) => (
-            <View
-              key={goal.id}
-              style={[
-                styles.goalRow,
-                index > 0 && {
-                  borderTopWidth: StyleSheet.hairlineWidth,
-                  borderTopColor: colors.track,
-                },
-              ]}
-            >
-              <View style={styles.goalTopRow}>
-                <View
-                  style={[
-                    styles.goalIcon,
-                    { backgroundColor: colors.background },
-                  ]}
-                >
-                  <Text style={styles.goalIconText}>{goal.icon}</Text>
-                </View>
-
-                <View style={styles.goalCopy}>
-                  <Text
-                    style={[styles.goalLabel, { color: colors.text }]}
-                  >
-                    {goal.label}
-                  </Text>
-                  <Text
-                    style={[styles.goalValue, { color: colors.text }]}
-                  >
-                    {goal.currentLabel}
-                    <Text style={{ color: colors.muted }}>
-                      {' '}
-                      of {goal.targetLabel}
-                    </Text>
-                  </Text>
-                </View>
-
-                <Text
-                  style={[
-                    styles.goalPercent,
-                    {
-                      color:
-                        goalAccentColors[index % goalAccentColors.length],
-                    },
-                  ]}
-                >
-                  {goal.progress}%
-                </Text>
-              </View>
-
-              <View
-                style={[
-                  styles.goalTrack,
-                  { backgroundColor: colors.background },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.goalFill,
-                    {
-                      width: `${goal.progress}%`,
-                      backgroundColor:
-                        goalAccentColors[index % goalAccentColors.length],
-                    },
-                  ]}
-                />
-              </View>
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionHeading}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Activity Highlights
-            </Text>
-            <Text style={[styles.sectionHint, { color: colors.muted }]}>
-              Today’s activity and what you are working toward.
-            </Text>
-          </View>
-
-        </View>
-
-        <View
-          style={[
-            styles.highlightCard,
-            { backgroundColor: colors.card, borderColor: colors.track },
-          ]}
-        >
-          <View
-            style={[
-              styles.highlightIcon,
-              { backgroundColor: colors.background },
-            ]}
-          >
-            <Text style={styles.highlightIconText}>🏃</Text>
-          </View>
-
-          <View style={styles.highlightCopy}>
-            <Text style={[styles.highlightCaption, { color: colors.lavender }]}>
-              TODAY’S ACTIVITY
-            </Text>
-            <Text style={[styles.highlightTitle, { color: colors.text }]}>
-              {activity.activityLabel}
-            </Text>
-            <Text style={[styles.highlightMeta, { color: colors.muted }]}>
-              {activity.steps.toLocaleString()} steps · {activity.calories}{' '}
-              kcal
-            </Text>
-          </View>
-        </View>
-
-        {activeChallenges.slice(0, 2).map((challenge) => (
-          <TouchableOpacity
-            key={challenge.id}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${challenge.title}`}
-            activeOpacity={0.78}
-            onPress={() => onNavigate('Challenges')}
-            style={[
-              styles.highlightCard,
-              { backgroundColor: colors.card, borderColor: colors.track },
-            ]}
-          >
-            <View
-              style={[
-                styles.highlightIcon,
-                { backgroundColor: colors.lime },
-              ]}
-            >
-              <Text style={styles.highlightIconText}>{challenge.icon}</Text>
-            </View>
-
-            <View style={styles.highlightCopy}>
-              <Text
-                style={[styles.highlightCaption, { color: colors.lavender }]}
-              >
-                ACTIVE CHALLENGE
-              </Text>
-              <Text style={[styles.highlightTitle, { color: colors.text }]}>
-                {challenge.title}
-              </Text>
-              <Text style={[styles.highlightMeta, { color: colors.muted }]}>
-                Day {challenge.day} of {challenge.totalDays} ·{' '}
-                {challenge.reward} pts
-              </Text>
-
-              <View
-                style={[
-                  styles.highlightTrack,
-                  { backgroundColor: colors.background },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.highlightFill,
-                    {
-                      width: `${challenge.progress}%`,
-                      backgroundColor: colors.primary,
-                    },
-                  ]}
-                />
-              </View>
-            </View>
-
-            <Text style={[styles.highlightChevron, { color: colors.muted }]}>
-              ›
-            </Text>
-          </TouchableOpacity>
-        ))}
-
-        {activeChallenges.length === 0 ? (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Browse challenges"
-            activeOpacity={0.78}
-            onPress={() => onNavigate('Challenges')}
-            style={[
-              styles.highlightCard,
-              { backgroundColor: colors.card, borderColor: colors.track },
-            ]}
-          >
-            <View
-              style={[
-                styles.highlightIcon,
-                { backgroundColor: colors.background },
-              ]}
-            >
-              <Text style={styles.highlightIconText}>⚑</Text>
-            </View>
-
-            <View style={styles.highlightCopy}>
-              <Text style={[styles.highlightTitle, { color: colors.text }]}>
-                No active challenge
-              </Text>
-              <Text style={[styles.highlightMeta, { color: colors.muted }]}>
-                Browse challenges to start your next streak.
-              </Text>
-            </View>
-
-            <Text style={[styles.highlightChevron, { color: colors.muted }]}>
-              ›
-            </Text>
-          </TouchableOpacity>
+          </>
         ) : null}
-
-        <View style={[styles.sectionHeader, styles.sectionHeaderSpaced]}>
-          <View style={styles.sectionHeading}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Achievements
-            </Text>
-            <Text style={[styles.sectionHint, { color: colors.muted }]}>
-              Milestones you have unlocked.
-            </Text>
-          </View>
-
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="View all achievements"
-            activeOpacity={0.75}
-            onPress={() => onNavigate('Leaderboard')}
-          >
-            <Text style={[styles.sectionAction, { color: colors.lavender }]}>
-              View all
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View
-          style={[
-            styles.card,
-            styles.achievementsCard,
-            { backgroundColor: colors.card, borderColor: colors.track },
-          ]}
-        >
-          <View style={styles.achievementsSummary}>
-            <View style={styles.achievementsSummaryCopy}>
-              <Text
-                style={[styles.achievementsValue, { color: colors.text }]}
-              >
-                {unlockedAchievements}/{totalAchievements}
-              </Text>
-              <Text
-                style={[styles.achievementsLabel, { color: colors.muted }]}
-              >
-                badges earned
-              </Text>
-            </View>
-
-            <View
-              style={[
-                styles.achievementsTrack,
-                { backgroundColor: colors.background },
-              ]}
-            >
-              <View
-                style={[
-                  styles.achievementsFill,
-                  {
-                    width: `${
-                      totalAchievements > 0
-                        ? Math.round(
-                            (unlockedAchievements / totalAchievements) * 100,
-                          )
-                        : 0
-                    }%`,
-                    backgroundColor: colors.primary,
-                  },
-                ]}
-              />
-            </View>
-          </View>
-
-          {achievementPreview.length > 0 ? (
-            <View style={styles.achievementGrid}>
-              {achievementPreview.map((achievement) => (
-                <View key={achievement.id} style={styles.achievementTile}>
-                  <View
-                    style={[
-                      styles.achievementIcon,
-                      {
-                        backgroundColor: achievement.unlocked
-                          ? colors.lime
-                          : colors.background,
-                        borderColor: achievement.unlocked
-                          ? colors.lime
-                          : colors.track,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.achievementIconText,
-                        !achievement.unlocked && styles.achievementLocked,
-                      ]}
-                    >
-                      {achievement.icon}
-                    </Text>
-                  </View>
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      styles.achievementTitle,
-                      {
-                        color: achievement.unlocked
-                          ? colors.text
-                          : colors.muted,
-                      },
-                    ]}
-                  >
-                    {achievement.title}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          ) : (
-            <Text style={[styles.achievementsEmpty, { color: colors.muted }]}>
-              Complete your first challenge to earn a badge.
-            </Text>
-          )}
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <View style={styles.sectionHeading}>
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              Fitness Preferences
-            </Text>
-            <Text style={[styles.sectionHint, { color: colors.muted }]}>
-              Pick the activities and challenges you enjoy most.
-            </Text>
-          </View>
-
-          {vm.hasPreferenceChanges ? (
-            <View
-              style={[
-                styles.unsavedBadge,
-                { backgroundColor: colors.card, borderColor: colors.track },
-              ]}
-            >
-              <View
-                style={[styles.noteDot, { backgroundColor: colors.lavender }]}
-              />
-              <Text
-                style={[styles.unsavedBadgeText, { color: colors.lavender }]}
-              >
-                UNSAVED
-              </Text>
-            </View>
-          ) : (
-            <View
-              style={[
-                styles.unsavedBadge,
-                { backgroundColor: colors.card, borderColor: colors.track },
-              ]}
-            >
-              <View
-                style={[styles.noteDot, { backgroundColor: colors.lime }]}
-              />
-              <Text
-                style={[styles.unsavedBadgeText, { color: colors.lime }]}
-              >
-                SAVED
-              </Text>
-            </View>
-          )}
-        </View>
-
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card, borderColor: colors.track },
-          ]}
-        >
-          <Text style={[styles.preferenceTitle, { color: colors.text }]}>
-            Preferred activities
-          </Text>
-          <Text style={[styles.preferenceHint, { color: colors.muted }]}>
-            Select all that apply.
-          </Text>
-
-          <View style={styles.chips}>
-            {vm.activityOptions.map((activityOption) =>
-              renderChip(
-                activityOption,
-                vm.selectedActivities.includes(activityOption),
-                () => vm.toggleActivity(activityOption),
-              ),
-            )}
-          </View>
-
-          <View
-            style={[styles.divider, { backgroundColor: colors.track }]}
-          />
-
-          <Text style={[styles.preferenceTitle, { color: colors.text }]}>
-            Challenge types
-          </Text>
-          <Text style={[styles.preferenceHint, { color: colors.muted }]}>
-            Choose the formats that keep you motivated.
-          </Text>
-
-          <View style={styles.chips}>
-            {vm.challengeTypeOptions.map((challengeTypeOption) =>
-              renderChip(
-                challengeTypeOption,
-                vm.selectedChallengeTypes.includes(challengeTypeOption),
-                () => vm.toggleChallengeType(challengeTypeOption),
-              ),
-            )}
-          </View>
-
-          {renderFeedback(vm.preferencesFeedback)}
-
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel="Save preferences"
-            accessibilityState={{ disabled: !vm.hasPreferenceChanges }}
-            activeOpacity={0.8}
-            disabled={!vm.hasPreferenceChanges}
-            onPress={vm.savePreferences}
-            style={[
-              styles.primaryButton,
-              styles.fullWidthButton,
-              { backgroundColor: colors.primary },
-              !vm.hasPreferenceChanges && styles.buttonDisabled,
-            ]}
-          >
-            <Text
-              style={[styles.primaryButtonText, { color: colors.lime }]}
-            >
-              Save Preferences
-            </Text>
-          </TouchableOpacity>
-        </View>
 
         <Text
           style={[
@@ -1852,6 +1931,20 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 15,
     marginTop: 3,
+  },
+  stateCard: {
+    alignItems: 'center',
+    gap: 12,
+    marginTop: 18,
+    paddingVertical: 28,
+  },
+  stateText: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  readOnlyInput: {
+    lineHeight: 20,
   },
   bottomSpacer: {
     height: 24,
