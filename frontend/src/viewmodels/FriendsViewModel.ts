@@ -1,126 +1,327 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   challengeDurationOptions,
-  findMockFriendByUsername,
+  challengeTypesComingSoon,
+  cleanUsername,
+  filterFriends,
   friendFilterOptions,
-  initialFriendRequests,
-  initialFriends,
-  initialPrivateChallenges,
+  getMostActiveFriend,
+  MAX_CHALLENGE_NAME,
   privateChallengeTypes,
+  validateChallenge,
+  validateFriendUsername,
+  type ChallengeDuration,
   type Friend,
   type FriendFilter,
   type FriendRequest,
   type PrivateChallenge,
   type PrivateChallengeType,
 } from '../models/FriendsModel';
+import { getTodayDate } from '../models/WorkoutModel';
+import { authRepository } from '../repositories/authRepository';
+import { toCommunityError } from '../repositories/communityErrors';
+import {
+  friendsRepository,
+  type SendRequestResult,
+} from '../repositories/friendsRepository';
+import {
+  privateChallengesRepository,
+  type CreateChallengeResult,
+} from '../repositories/privateChallengesRepository';
 
-export type FriendsMessageType = 'info' | 'success' | 'error';
+export type FriendsStatus = 'loading' | 'ready' | 'error';
 
-type ChallengeDuration = (typeof challengeDurationOptions)[number];
+// The part of the page where the message appears.
+export type FriendsMessageArea = 'friends' | 'form' | 'challenges';
 
-const USERNAME_PATTERN = /^[A-Za-z0-9._]{3,20}$/;
-
-function cloneFriends(): Friend[] {
-  return initialFriends.map((friend) => ({ ...friend }));
+interface ActionResult {
+  type: 'info' | 'success' | 'error';
+  text: string;
 }
 
-function cloneRequests(): FriendRequest[] {
-  return initialFriendRequests.map((request) => ({ ...request }));
+export interface FriendsMessage extends ActionResult {
+  area: FriendsMessageArea;
 }
 
-function cloneChallenges(): PrivateChallenge[] {
-  return initialPrivateChallenges.map((challenge) => ({ ...challenge }));
+function getSendMessage(
+  result: SendRequestResult,
+  username: string,
+): ActionResult {
+  const messages: Record<SendRequestResult, ActionResult> = {
+    sent: { type: 'success', text: `Friend request sent to @${username}.` },
+    not_found: {
+      type: 'error',
+      text: `No member has the username @${username}.`,
+    },
+    already_friends: {
+      type: 'info',
+      text: `@${username} is already your friend.`,
+    },
+    already_sent: {
+      type: 'info',
+      text: `You already sent a request to @${username}.`,
+    },
+    they_asked_you: {
+      type: 'info',
+      text: `@${username} already sent you a request. Accept it below.`,
+    },
+  };
+
+  return messages[result];
 }
 
-export default function useFriendsViewModel(currentUsername?: string) {
+const CREATE_MESSAGES: Record<CreateChallengeResult, ActionResult> = {
+  created: {
+    type: 'success',
+    text: 'Private challenge created. Your friends can now accept it.',
+  },
+  no_friends: {
+    type: 'error',
+    text: 'Select at least one friend to invite.',
+  },
+  not_friends: {
+    type: 'error',
+    text: 'You can only invite people who are your friends.',
+  },
+  duplicate_name: {
+    type: 'error',
+    text: 'You already have an active private challenge with this name.',
+  },
+};
+
+// App.tsx still passes the username from Profile here. It is ignored: the
+// username is read from Supabase together with the friends.
+export default function useFriendsViewModel(_unusedUsername?: string) {
+  const [status, setStatus] = useState<FriendsStatus>('loading');
+  const [loadError, setLoadError] = useState('');
+  const [isBusy, setIsBusy] = useState(false);
+  const [message, setMessage] = useState<FriendsMessage | null>(null);
+
+  const [ownUsername, setOwnUsername] = useState('');
+  const [friends, setFriends] = useState<Friend[]>([]);
+  const [requests, setRequests] = useState<FriendRequest[]>([]);
+  const [sentRequests, setSentRequests] = useState<FriendRequest[]>([]);
+  // False or null while the database does not have these functions.
+  const [hasStatistics, setHasStatistics] = useState(false);
+  const [challenges, setChallenges] = useState<PrivateChallenge[] | null>(null);
+
   const [username, setUsername] = useState('');
-  const [friends, setFriends] = useState<Friend[]>(cloneFriends);
-  const [requests, setRequests] =
-    useState<FriendRequest[]>(cloneRequests);
-  const [selectedActivity, setSelectedActivity] =
-    useState<PrivateChallengeType>('Steps');
-  const [duration, setDuration] = useState<ChallengeDuration>(7);
-  const [challengeName, setChallengeName] = useState('Weekend Warriors');
-  const [selectedFriends, setSelectedFriends] = useState<number[]>(() =>
-    initialFriends.slice(0, 3).map((friend) => friend.id),
-  );
-  const [challenges, setChallenges] =
-    useState<PrivateChallenge[]>(cloneChallenges);
-  const [message, setMessage] = useState('');
-  const [messageType, setMessageType] =
-    useState<FriendsMessageType>('info');
   const [searchQuery, setSearchQuery] = useState('');
   const [friendFilter, setFriendFilter] = useState<FriendFilter>('All');
 
-  const showMessage = (
-    text: string,
-    type: FriendsMessageType = 'info',
-  ): void => {
-    setMessage(text);
-    setMessageType(type);
-  };
+  const [challengeName, setChallengeName] = useState('');
+  const [selectedActivity, setSelectedActivity] =
+    useState<PrivateChallengeType>('Duration');
+  const [duration, setDuration] = useState<ChallengeDuration>(7);
+  const [selectedFriends, setSelectedFriends] = useState<string[]>([]);
 
-  const mostActiveFriend = useMemo<Friend | null>(() => {
-    if (friends.length === 0) {
-      return null;
+  // Changes with every load and every new account, so a slow reply can never
+  // replace newer data or show one user's data to another.
+  const requestNumber = useRef(0);
+  const accountId = useRef<string | null>(null);
+  // A ref changes immediately, so a fast double tap cannot save twice.
+  const busy = useRef(false);
+
+  const fetchAll = useCallback(async (): Promise<void> => {
+    requestNumber.current += 1;
+    const request = requestNumber.current;
+
+    try {
+      const [connections, statistics, savedChallenges] = await Promise.all([
+        friendsRepository.fetchConnections(),
+        friendsRepository.fetchStatistics(getTodayDate()),
+        privateChallengesRepository.fetchChallenges(),
+      ]);
+
+      if (request !== requestNumber.current) {
+        return;
+      }
+
+      const friendIds = new Set(connections.friends.map(({ id }) => id));
+
+      setOwnUsername(connections.ownUsername);
+      setFriends(
+        connections.friends.map((friend) => ({
+          ...friend,
+          ...statistics?.get(friend.id),
+        })),
+      );
+      setRequests(connections.requests);
+      setSentRequests(connections.sentRequests);
+      setHasStatistics(statistics !== null);
+      setChallenges(savedChallenges);
+      setSelectedFriends((current) =>
+        current.filter((id) => friendIds.has(id)),
+      );
+      setStatus('ready');
+    } catch (error) {
+      if (request === requestNumber.current) {
+        setLoadError(toCommunityError(error).message);
+        setStatus('error');
+      }
+    }
+  }, []);
+
+  const loadFriends = useCallback(async (): Promise<void> => {
+    setStatus('loading');
+    setMessage(null);
+    await fetchAll();
+  }, [fetchAll]);
+
+  // Removes the previous user's data after a logout or a different login.
+  useEffect(() => {
+    const { data } = authRepository.onAuthStateChange((_event, session) => {
+      const nextId = session?.user.id ?? null;
+
+      if (nextId === accountId.current) {
+        return;
+      }
+
+      accountId.current = nextId;
+      requestNumber.current += 1;
+      setStatus('loading');
+      setMessage(null);
+      setOwnUsername('');
+      setFriends([]);
+      setRequests([]);
+      setSentRequests([]);
+      setHasStatistics(false);
+      setChallenges(null);
+      setUsername('');
+      setSearchQuery('');
+      setFriendFilter('All');
+      setChallengeName('');
+      setSelectedFriends([]);
+    });
+
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  // Runs one change at a time, then loads the saved result from Supabase.
+  const runAction = async (
+    area: FriendsMessageArea,
+    action: () => Promise<ActionResult>,
+  ): Promise<void> => {
+    if (busy.current) {
+      return;
     }
 
-    return friends.reduce((best, friend) => {
-      if (friend.workouts > best.workouts) {
-        return friend;
+    const account = accountId.current;
+    busy.current = true;
+    setIsBusy(true);
+    setMessage(null);
+
+    try {
+      const result = await action();
+
+      if (account === accountId.current) {
+        setMessage({ area, ...result });
+        await fetchAll();
       }
-
-      if (
-        friend.workouts === best.workouts &&
-        friend.streak > best.streak
-      ) {
-        return friend;
+    } catch (error) {
+      if (account === accountId.current) {
+        setMessage({
+          area,
+          type: 'error',
+          text: toCommunityError(error).message,
+        });
       }
-
-      return best;
-    });
-  }, [friends]);
-
-  const totalFriendWorkouts = useMemo(
-    () => friends.reduce((total, friend) => total + friend.workouts, 0),
-    [friends],
-  );
-
-  const onStreakCount = useMemo(
-    () => friends.filter((friend) => friend.streak > 0).length,
-    [friends],
-  );
-
-  const filteredFriends = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-
-    return friends.filter((friend) => {
-      const matchesQuery =
-        !query ||
-        [friend.name, friend.username, friend.activity].some((value) =>
-          value.toLowerCase().includes(query),
-        );
-
-      const matchesFilter =
-        friendFilter === 'All' ||
-        (friendFilter === 'On streak'
-          ? friend.streak > 0
-          : friend.streak === 0);
-
-      return matchesQuery && matchesFilter;
-    });
-  }, [friends, searchQuery, friendFilter]);
-
-  const hasFriendFilters =
-    searchQuery.trim().length > 0 || friendFilter !== 'All';
-
-  const clearFriendFilters = (): void => {
-    setSearchQuery('');
-    setFriendFilter('All');
+    } finally {
+      busy.current = false;
+      setIsBusy(false);
+    }
   };
 
-  const toggleFriend = (id: number): void => {
+  const addFriend = async (): Promise<void> => {
+    const friendUsername = cleanUsername(username);
+    const error = validateFriendUsername(friendUsername, ownUsername);
+
+    if (error) {
+      setMessage({ area: 'friends', type: 'error', text: error });
+      return;
+    }
+
+    await runAction('friends', async () => {
+      const result = await friendsRepository.sendRequest(friendUsername);
+
+      if (result === 'sent') {
+        setUsername('');
+      }
+
+      return getSendMessage(result, friendUsername);
+    });
+  };
+
+  const answerRequest = async (
+    request: FriendRequest,
+    accept: boolean,
+  ): Promise<void> => {
+    await runAction('friends', async () => {
+      const answered = await friendsRepository.answerRequest(
+        request.requestId,
+        accept,
+      );
+
+      if (!answered) {
+        return { type: 'info', text: 'This request is no longer available.' };
+      }
+
+      return accept
+        ? { type: 'success', text: `You and ${request.name} are now friends.` }
+        : { type: 'info', text: `Request from ${request.name} declined.` };
+    });
+  };
+
+  const createChallenge = async (): Promise<void> => {
+    const error = validateChallenge(challengeName, selectedFriends.length);
+
+    if (error) {
+      setMessage({ area: 'form', type: 'error', text: error });
+      return;
+    }
+
+    await runAction('form', async () => {
+      const result = await privateChallengesRepository.createChallenge({
+        name: challengeName.trim(),
+        type: selectedActivity,
+        days: duration,
+        friendIds: selectedFriends,
+      });
+
+      if (result === 'created') {
+        setChallengeName('');
+        setSelectedFriends([]);
+      }
+
+      return CREATE_MESSAGES[result];
+    });
+  };
+
+  const answerInvitation = async (
+    challenge: PrivateChallenge,
+    accept: boolean,
+  ): Promise<void> => {
+    await runAction('challenges', async () => {
+      const answered = await privateChallengesRepository.answerInvitation(
+        challenge.id,
+        accept,
+      );
+
+      if (!answered) {
+        return {
+          type: 'info',
+          text: 'This invitation is no longer available.',
+        };
+      }
+
+      return accept
+        ? { type: 'success', text: `You joined ${challenge.name}.` }
+        : { type: 'info', text: `Invitation to ${challenge.name} declined.` };
+    });
+  };
+
+  const toggleFriend = (id: string): void => {
     setSelectedFriends((current) =>
       current.includes(id)
         ? current.filter((friendId) => friendId !== id)
@@ -128,213 +329,69 @@ export default function useFriendsViewModel(currentUsername?: string) {
     );
   };
 
-  const addFriend = (): void => {
-    const cleanUsername = username.trim().replace(/^@/, '');
-
-    if (!cleanUsername) {
-      showMessage('Please enter a username.', 'error');
-      return;
-    }
-
-    if (!USERNAME_PATTERN.test(cleanUsername)) {
-      showMessage(
-        'Use 3-20 letters, numbers, dots, or underscores.',
-        'error',
-      );
-      return;
-    }
-
-    const ownUsername = (currentUsername ?? '')
-      .trim()
-      .replace(/^@/, '')
-      .toLowerCase();
-
-    if (ownUsername && cleanUsername.toLowerCase() === ownUsername) {
-      showMessage('You cannot add your own profile as a friend.', 'error');
-      return;
-    }
-
-    const alreadyExists = friends.some(
-      (friend) =>
-        friend.username.toLowerCase() === cleanUsername.toLowerCase(),
-    );
-
-    if (alreadyExists) {
-      showMessage('This friend is already in your list.', 'error');
-      return;
-    }
-
-    const matchingRequest = requests.find(
-      (request) =>
-        request.username.replace(/^@/, '').toLowerCase() ===
-        cleanUsername.toLowerCase(),
-    );
-
-    if (matchingRequest) {
-      showMessage(
-        `${matchingRequest.name} already sent you a request. Accept it below.`,
-        'info',
-      );
-      return;
-    }
-
-    const mockFriend = findMockFriendByUsername(cleanUsername);
-
-    setFriends((current) => [
-      ...current,
-      mockFriend ?? {
-        id: Date.now(),
-        name: cleanUsername,
-        username: cleanUsername,
-        initials: cleanUsername.slice(0, 2).toUpperCase(),
-        activity: 'Added locally · no activity yet',
-        workouts: 0,
-        streak: 0,
-        points: 0,
-        color: '#A58AF7',
-      },
-    ]);
-
-    setUsername('');
-    showMessage(
-      mockFriend
-        ? `Added @${mockFriend.username} from the demo community to your friend list.`
-        : `Added @${cleanUsername} to your local friend list. Account lookup is not connected.`,
-      'success',
-    );
+  const clearFriendFilters = (): void => {
+    setSearchQuery('');
+    setFriendFilter('All');
   };
 
-  const toggleRequest = (id: number, accepted: boolean): void => {
-    const request = requests.find((item) => item.id === id);
-
-    if (!request) {
-      return;
-    }
-
-    if (accepted) {
-      const cleanUsername = request.username.replace(/^@/, '');
-      const alreadyExists = friends.some(
-        (friend) =>
-          friend.username.toLowerCase() === cleanUsername.toLowerCase(),
-      );
-
-      if (alreadyExists) {
-        setRequests((current) =>
-          current.filter((item) => item.id !== id),
-        );
-        showMessage(
-          `${request.name} is already in your friends list.`,
-          'info',
-        );
-        return;
-      }
-
-      setFriends((current) => [
-        ...current,
-        {
-          id: request.id,
-          name: request.name,
-          username: cleanUsername,
-          initials: request.initials,
-          avatar: request.avatar,
-          activity: request.activity,
-          workouts: request.workouts,
-          streak: request.streak,
-          points: request.points,
-          color: request.color,
-        },
-      ]);
-      showMessage(
-        `${request.name} added to your local friend list.`,
-        'success',
-      );
-    } else {
-      showMessage(`Request from ${request.name} dismissed.`, 'info');
-    }
-
-    setRequests((current) =>
-      current.filter((item) => item.id !== id),
-    );
-  };
-
-  const createChallenge = (): void => {
-    const cleanName = challengeName.trim();
-
-    if (!cleanName) {
-      showMessage('Please enter a challenge name.', 'error');
-      return;
-    }
-
-    if (selectedFriends.length === 0) {
-      showMessage('Select at least one friend to invite.', 'error');
-      return;
-    }
-
-    const duplicateName = challenges.some(
-      (challenge) =>
-        challenge.name.toLowerCase() === cleanName.toLowerCase(),
-    );
-
-    if (duplicateName) {
-      showMessage(
-        'A private challenge with this name already exists.',
-        'error',
-      );
-      return;
-    }
-
-    setChallenges((current) => [
-      ...current,
-      {
-        id: Date.now(),
-        name: cleanName,
-        type: selectedActivity,
-        day: 1,
-        total: duration,
-        members: selectedFriends.length + 1,
-        memberIds: [...selectedFriends],
-      },
-    ]);
-
-    setChallengeName('');
-    showMessage(
-      'Private challenge created locally for this session.',
-      'success',
-    );
-  };
+  const filteredFriends = useMemo(
+    () => filterFriends(friends, searchQuery, friendFilter),
+    [friends, searchQuery, friendFilter],
+  );
 
   return {
+    status,
+    loadError,
+    loadFriends,
+    isBusy,
+    message,
+    needsUsername: !ownUsername,
+    hasStatistics,
+    hasChallenges: challenges !== null,
+
     challengeTypeOptions: privateChallengeTypes,
+    challengeTypesComingSoon,
     durationOptions: challengeDurationOptions,
+    maxChallengeName: MAX_CHALLENGE_NAME,
+    friendFilterOptions,
+
     username,
     setUsername,
+    addFriend,
+    requests,
+    sentRequests,
+    answerRequest,
+
     friends,
     filteredFriends,
-    friendFilterOptions,
     friendFilter,
     setFriendFilter,
     searchQuery,
     setSearchQuery,
-    hasFriendFilters,
+    hasFriendFilters: searchQuery.trim().length > 0 || friendFilter !== 'All',
     clearFriendFilters,
-    requests,
+    mostActiveFriend: getMostActiveFriend(friends),
+    totalFriendWorkouts: friends.reduce(
+      (total, friend) => total + (friend.workouts ?? 0),
+      0,
+    ),
+    onStreakCount: friends.filter((friend) => (friend.streak ?? 0) > 0).length,
+
+    challengeName,
+    setChallengeName,
     selectedActivity,
     setSelectedActivity,
     duration,
     setDuration,
-    challengeName,
-    setChallengeName,
     selectedFriends,
-    challenges,
-    mostActiveFriend,
-    totalFriendWorkouts,
-    onStreakCount,
-    message,
-    messageType,
     toggleFriend,
-    addFriend,
-    toggleRequest,
     createChallenge,
+
+    challenges: challenges ?? [],
+    activeChallengeCount: (challenges ?? []).filter(
+      (challenge) => !challenge.isInvitation && !challenge.isFinished,
+    ).length,
+    answerInvitation,
   };
 }
 

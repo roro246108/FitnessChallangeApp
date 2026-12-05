@@ -24,6 +24,7 @@ import UploadEvidenceScreen from './src/screens/UploadEvidenceScreen';
 import OnboardingScreen from './src/screens/OnboardingScreen';
 import LoginScreen from './src/screens/LoginScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
+import CompleteProfileScreen from './src/screens/CompleteProfileScreen';
 import ForgotPasswordScreen from './src/screens/ForgotPasswordScreen';
 import ResetPasswordScreen from './src/screens/ResetPasswordScreen';
 import BrandHeader from './src/components/BrandHeader';
@@ -199,22 +200,22 @@ if (auth.isInitializing || auth.isRestoring) {
   if (auth.authScreen === 'Register') {
     return (
       <RegisterScreen
-        onRegister={(
-          name,
-          email,
-          password,
-          confirmPassword
-        ) =>
-          handleAuthentication(
-            auth.register(
-              name,
-              email,
-              password,
-              confirmPassword
-            )
-          )
-        }
+        onRegister={(form) => handleAuthentication(auth.register(form))}
+        onGoogleSignIn={() => handleAuthentication(auth.signInWithGoogle())}
         onLogin={auth.showLogin}
+        isSubmitting={auth.isSubmitting}
+      />
+    );
+  }
+
+  if (auth.authScreen === 'CompleteProfile' && auth.pendingDetails) {
+    return (
+      <CompleteProfileScreen
+        missing={auth.pendingDetails.missing}
+        initialDetails={auth.pendingDetails.details}
+        initialMessage={auth.pendingDetails.message}
+        onSubmit={auth.completeProfile}
+        onSignOut={auth.logout}
         isSubmitting={auth.isSubmitting}
       />
     );
