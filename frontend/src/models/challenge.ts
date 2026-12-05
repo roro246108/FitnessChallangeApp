@@ -22,4 +22,5 @@ export interface Challenge {
   rules: string[];
   details: InfoItem[];
   rewards: InfoItem[];
+  location?: { latitude: number; longitude: number; label?: string };
 }

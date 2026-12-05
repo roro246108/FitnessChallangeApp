@@ -20,9 +20,11 @@ export default function CommunityTab({ challengeTitle }: Props) {
       <View style={[styles.note, { backgroundColor: colors.card }]}>
         <Text style={{ fontSize: 16 }}>🏆</Text>
         <Text style={[styles.noteText, { color: colors.muted }]}>
-          Proofs shared with this challenge's community. Posts from other participants are demo data for now.
+          Proofs shared with this challenge&apos;s community. Posts from other participants are demo data for now.
         </Text>
       </View>
+
+      {!!vm.error && <Text style={[styles.noteText, { color: '#D94A4A', marginBottom: 12 }]}>{vm.error}</Text>}
 
       {vm.posts.map((p) => (
         <CommunityPostCard

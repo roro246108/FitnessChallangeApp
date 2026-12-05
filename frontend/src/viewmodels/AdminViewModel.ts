@@ -1,61 +1,114 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { completionRate, validateChallenge } from '../models/AdminModel';
 import type {
-  AdminChallenge,
-  AdminUser,
-  ChallengeForm,
-  ChallengeSummary,
-  FormErrors,
-  PendingReport,
-  UserFilter,
-  UserSummary,
+  AccountReport, AdminChallenge, AdminProfile, AdminUser, ChallengeForm,
+  ChallengeSummary, FormErrors, Participation, PendingReport, UserFilter, UserSummary,
 } from '../models/AdminModel';
-import { sampleAdmin, sampleChallenges, sampleParticipation, sampleReports, sampleUsers } from '../models/AdminMockData';
+import { adminRepository } from '../repositories/adminRepository';
+import { getCurrentChallengeLocation } from '../services/supabase/locationService';
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
+}
 
-export default function useAdminViewModel() {
-  const [challenges, setChallenges] = useState(sampleChallenges);
-  const [users, setUsers] = useState(sampleUsers);
-  const [reports, setReports] = useState(sampleReports);
-  const [participation, setParticipation] = useState(sampleParticipation);
+export default function useAdminViewModel(enabled = true) {
+  const [admin, setAdmin] = useState<AdminProfile>({ name: 'Admin', role: 'Administrator' });
+  const [challenges, setChallenges] = useState<AdminChallenge[]>([]);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [reports, setReports] = useState<AccountReport[]>([]);
+  const [participation, setParticipation] = useState<Participation[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState('');
-  // Lets the dashboard open Users & Reports with a filter already selected.
   const [requestedFilter, setRequestedFilter] = useState<UserFilter | null>(null);
-  const nextId = useRef(1);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [profile, challengeRows, userRows, reportRows, participationRows] = await Promise.all([
+        adminRepository.getCurrentAdmin(),
+        adminRepository.getChallenges(),
+        adminRepository.getUsers(),
+        adminRepository.getReports(),
+        adminRepository.getParticipation(),
+      ]);
+      setAdmin({ name: profile.name, role: 'Administrator', imageUri: profile.imageUri });
+      setChallenges(challengeRows);
+      setUsers(userRows);
+      setReports(reportRows);
+      setParticipation(participationRows);
+    } catch (loadError) {
+      const message = messageOf(loadError);
+      setError(message);
+      setFeedback(message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (enabled) void refresh();
+  }, [enabled, refresh]);
 
   function saveChallenge(form: ChallengeForm, id?: string): FormErrors {
     const errors = validateChallenge(form);
     if (Object.keys(errors).length) return errors;
-    const challenge: AdminChallenge = {
-      ...form, id: id ?? `new-${nextId.current++}`,
-      title: form.title.trim(), description: form.description.trim(), unit: form.unit.trim(),
-      goal: Number(form.goal), rewardPoints: Number(form.rewardPoints),
-    };
-    setChallenges(current => id ? current.map(item => item.id === id ? challenge : item) : [...current, challenge]);
-    setFeedback(id ? 'Challenge updated.' : 'Challenge created.');
+    setSaving(true);
+    const request = id
+      ? adminRepository.updateChallenge(id, form)
+      : adminRepository.createChallenge(form);
+    request
+      .then(saved => {
+        setChallenges(current =>
+          id ? current.map(item => (item.id === id ? saved : item)) : [saved, ...current],
+        );
+        setFeedback(id ? 'Challenge updated.' : 'Challenge created.');
+      })
+      .catch(saveError => setFeedback(messageOf(saveError)))
+      .finally(() => setSaving(false));
     return {};
   }
-  function deleteChallenge(id: string) {
-    setChallenges(current => current.filter(item => item.id !== id));
-    // Remove related sample entries so all reports remain consistent.
-    setParticipation(current => current.filter(item => item.challengeId !== id));
-    setFeedback('Challenge and its sample participation entries deleted.');
+
+  async function deleteChallenge(id: string) {
+    try {
+      await adminRepository.deleteChallenge(id);
+      setChallenges(current => current.filter(item => item.id !== id));
+      setParticipation(current => current.filter(item => item.challengeId !== id));
+      setFeedback('Challenge and its participation entries deleted.');
+    } catch (deleteError) {
+      setFeedback(messageOf(deleteError));
+    }
   }
-  function changeUserStatus(id: string, status: AdminUser['status']) {
-    setUsers(current => current.map(user => user.id === id ? { ...user, status } : user));
-    setFeedback(`Account ${status.toLowerCase()}.`);
+
+  async function changeUserStatus(id: string, status: AdminUser['status']) {
+    try {
+      await adminRepository.setUserStatus(id, status);
+      setUsers(current => current.map(user => (user.id === id ? { ...user, status } : user)));
+      setFeedback(`Account ${status.toLowerCase()}.`);
+    } catch (statusError) {
+      setFeedback(messageOf(statusError));
+    }
   }
-  function reviewReport(id: string) {
-    setReports(current => current.map(report => report.id === id ? { ...report, reviewed: true } : report));
-    setFeedback('Report marked as reviewed. Account status is unchanged.');
+
+  async function reviewReport(id: string, adminNote?: string) {
+    try {
+      await adminRepository.markReportReviewed(id, adminNote);
+      setReports(current =>
+        current.map(report => (report.id === id ? { ...report, reviewed: true } : report)),
+      );
+      setFeedback('Report marked as reviewed. Account status is unchanged.');
+    } catch (reviewError) {
+      setFeedback(messageOf(reviewError));
+    }
   }
-  // Everything below is recalculated from the current data on every render,
-  // so the dashboard stays correct after any create, edit, delete or review.
+
   const completed = participation.filter(item => item.completed).length;
   const pendingReports: PendingReport[] = reports
     .filter(report => !report.reviewed)
     .map(report => ({
       id: report.id,
-      userName: users.find(user => user.id === report.userId)?.name ?? 'Sample user',
+      userName: users.find(user => user.id === report.userId)?.name ?? 'Unknown user',
       reason: report.reason,
       date: report.date,
     }));
@@ -73,13 +126,10 @@ export default function useAdminViewModel() {
       completionRate: completionRate(completedEntries, entries.length),
     };
   });
-  // Numbers for the small bar charts on wide screens.
   const entriesPerUser = users.map(
     user => participation.filter(item => item.userId === user.id).length,
   );
-  const completionByChallenge = challengeSummaries.map(item =>
-    item.completionRate,
-  );
+  const completionByChallenge = challengeSummaries.map(item => item.completionRate);
   const participants = new Set(participation.map(item => item.userId)).size;
   const stats = {
     totalUsers: users.length,
@@ -98,7 +148,7 @@ export default function useAdminViewModel() {
     pendingReports: pendingReports.length,
     reviewedReports: reports.length - pendingReports.length,
   };
-  // Views pass their input values; filtering and report calculations live here.
+
   function getVisibleUsers(query: string, filter: UserFilter): UserSummary[] {
     const search = query.trim().toLowerCase();
     return users
@@ -108,31 +158,33 @@ export default function useAdminViewModel() {
       )
       .map(user => {
         const entries = participation.filter(entry => entry.userId === user.id);
-        const completed = entries.filter(entry => entry.completed).length;
+        const userCompleted = entries.filter(entry => entry.completed).length;
         return {
           user,
           entries: entries.length,
-          completed,
-          completionRate: completionRate(completed, entries.length),
+          completed: userCompleted,
+          completionRate: completionRate(userCompleted, entries.length),
           reports: reports.filter(report => report.userId === user.id),
         };
       });
   }
   function getReportedUserName(userId: string): string {
-    return users.find(user => user.id === userId)?.name ?? 'Sample user';
+    return users.find(user => user.id === userId)?.name ?? 'Unknown user';
   }
-  // The dashboard calls this, then navigates to Users & Reports.
   function showReportedAccounts() {
     setRequestedFilter('Reported Accounts');
   }
   return {
-    admin: sampleAdmin,
+    admin,
     challenges, users, reports, participation, feedback, stats,
     pendingReports, challengeSummaries, entriesPerUser, completionByChallenge, requestedFilter,
+    loading, saving, error, refresh,
     clearFeedback: () => setFeedback(''),
     clearRequestedFilter: () => setRequestedFilter(null),
     showReportedAccounts, getVisibleUsers, getReportedUserName,
     saveChallenge, deleteChallenge, changeUserStatus, reviewReport,
+        // Device feature: reads the phone's GPS for the challenge form.
+    getChallengeLocation: getCurrentChallengeLocation,
   };
 }
 export type AdminViewModel = ReturnType<typeof useAdminViewModel>;

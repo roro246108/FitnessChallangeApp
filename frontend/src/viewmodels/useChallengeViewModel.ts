@@ -1,245 +1,78 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { mockChallenge } from '../data/mockChallenge';
-import {
-  saveChallengeProgress,
-  readChallengeProgress,
-} from '../data/challengeProgress';
-import { getChallenges } from '../models/ActivityModel';
-import { ChallengeTab } from '../models/challenge';
-import type { Challenge } from '../models/challenge';
-import {
-  getChallengeByIdFromDatabase,
-  type ChallengeRecord,
-} from '../repositories/challengeRepository';
-
+import { useCallback, useEffect, useState } from 'react';
+import type { Challenge, ChallengeTab } from '../models/challenge';
+import { challengeRepository, type CloudChallenge } from '../repositories/challengeRepository';
+import { getCurrentLocation } from '../services/locationService';
+import type { MapCoordinate } from '../components/ChallengeMap.types';
 
 export type DetailsTab = ChallengeTab | 'Community';
 export const CHALLENGE_TABS: readonly DetailsTab[] = ['Rules', 'Details', 'Rewards', 'Community'];
-
-export function useChallengeViewModel(challengeId?: string) {
-  const key = challengeId ?? 'default';
-
-    const [tab, setTab] = useState<DetailsTab>('Rules');
-  const [joined, setJoined] = useState(false);
-  const [days, setDays] = useState<number[]>([]);
-  const [ready, setReady] = useState(false);
-  const [databaseChallenge, setDatabaseChallenge] =
-    useState<ChallengeRecord | null>(null);
-  const [challengeLoading, setChallengeLoading] = useState(() =>
-    Boolean(challengeId && !getChallenges().some((item) => item.id === challengeId)),
-  );
-  const [challengeError, setChallengeError] = useState<string | null>(null);
-
-  const mockSelection = useMemo(
-    () => getChallenges().find((item) => item.id === challengeId),
-    [challengeId],
-  );
-
-  const loadChallenge = useCallback(async () => {
-    if (!challengeId || mockSelection) {
-      setDatabaseChallenge(null);
-      setChallengeError(null);
-      setChallengeLoading(false);
-      return;
-    }
-
-    setChallengeLoading(true);
-    setChallengeError(null);
-    try {
-      const record = await getChallengeByIdFromDatabase(challengeId);
-      if (!record) {
-        setDatabaseChallenge(null);
-        setChallengeError('This challenge could not be found.');
-      } else {
-        setDatabaseChallenge(record);
-      }
-    } catch (error) {
-      console.error('Failed to load challenge details:', error);
-      setDatabaseChallenge(null);
-      setChallengeError('We could not load this challenge. Check your connection and try again.');
-    } finally {
-      setChallengeLoading(false);
-    }
-  }, [challengeId, mockSelection]);
-
-  useEffect(() => {
-    const timer = setTimeout(() => void loadChallenge(), 0);
-    return () => clearTimeout(timer);
-  }, [loadChallenge]);
-
-  // load what was saved for this challenge
-  useEffect(() => {
-    let cancelled = false;
-    setReady(false);
-    (async () => {
-      try {
-        const all = await readChallengeProgress();
-        const mine = all[key];
-        if (!cancelled) {
-          setJoined(mine ? mine.joined : false);
-          setDays(mine ? mine.days : []);
-        }
-      } catch (error) {
-        console.warn('Unable to load challenge progress:', error);
-      } finally {
-        if (!cancelled) setReady(true);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [key]);
-
-  // save whenever joined/days change (only after the load finished)
-  useEffect(() => {
-    if (!ready) return;
-    (async () => {
-      try {
-        await saveChallengeProgress(key, {
-          joined,
-          days,
-          ...(joined ? {} : { completedDates: {} }),
-        });
-      } catch (error) {
-        console.warn('Unable to save challenge progress:', error);
-      }
-    })();
-  }, [joined, days, ready, key]);
-
-  const toggleJoin = () => {
-    if (joined) setDays([]); // withdrawing clears the progress
-    setJoined((v) => !v);
-  };
-
-  const toggleDay = (day: number) =>
-    setDays((cur) => (cur.includes(day) ? cur.filter((d) => d !== day) : [...cur, day]));
-
-  // Demo IDs retain their existing mock content. Database IDs use database fields.
-  const challenge = useMemo<Challenge | null>(() => {
-    if (databaseChallenge) {
-      const durationDays = databaseChallenge.duration_days;
-      const goalValue = Number(databaseChallenge.goal_value);
-      const target = `${goalValue} ${databaseChallenge.goal_unit}`;
-      const reward = `${databaseChallenge.reward_points} pts`;
-      const today = new Date();
-      const end = new Date(`${databaseChallenge.end_date}T23:59:59`);
-      const remaining = Math.max(0, end.getTime() - today.getTime());
-      const elapsed = Math.max(0, today.getTime() - new Date(`${databaseChallenge.start_date}T00:00:00`).getTime());
-      const elapsedDays = Math.min(durationDays, Math.floor(elapsed / 86_400_000));
-      const rules = databaseChallenge.rules
-        .split(/\r?\n/)
-        .map((rule) => rule.trim())
-        .filter(Boolean);
-
-      return {
-        ...mockChallenge,
-        category: databaseChallenge.category,
-        title: databaseChallenge.title,
-        durationDays,
-        level: 'All levels',
-        participants: 0,
-        description: databaseChallenge.description,
-        endsIn: {
-          days: Math.floor(remaining / 86_400_000),
-          hours: Math.floor((remaining % 86_400_000) / 3_600_000),
-          minutes: Math.floor((remaining % 3_600_000) / 60_000),
-        },
-        elapsedDays,
-        target,
-        reward,
-        rules: rules.length > 0 ? rules : [databaseChallenge.description],
-        details: [
-          { icon: 'calendar-outline', title: 'Duration', subtitle: `${durationDays} days` },
-          { icon: 'speedometer-outline', title: 'Daily target', subtitle: target },
-          { icon: 'trophy-outline', title: 'Reward', subtitle: reward },
-        ],
-        rewards: [
-          { icon: 'trophy-outline', title: 'Challenge reward', subtitle: reward },
-        ],
-      };
-    }
-
-    const selected = mockSelection;
-    if (!selected) return challengeLoading || challengeError ? null : mockChallenge;
-
-    const participantLabel = selected.participants.trim().toUpperCase();
-    const participantValue = Number.parseFloat(participantLabel);
-    const participants = participantLabel.endsWith('K')
-      ? Math.round(participantValue * 1000)
-      : participantValue;
-    const targetByCategory = {
-      Steps: '10K steps',
-      Cardio: '30 min',
-      Strength: '1 workout',
-      Flexibility: '20 min',
-    } as const;
-    const rewardPoints = `${selected.reward} points`;
-
-    return {
-      ...mockChallenge,
-      title: selected.title,
-      description: selected.description,
-      category: selected.category,
-      durationDays: selected.duration,
-      participants: Number.isFinite(participants)
-        ? participants
-        : mockChallenge.participants,
-      elapsedDays: selected.day,
-      target: targetByCategory[selected.category],
-      reward: `${selected.reward} pts`,
-      rules: [
-        selected.description,
-        `Complete the daily target for all ${selected.duration} days.`,
-        'Submit workout evidence to track your progress.',
-        `Earn ${rewardPoints} when you complete the challenge.`,
-      ],
-      details: [
-        {
-          icon: 'calendar-outline',
-          title: 'Duration',
-          subtitle: `${selected.duration} days`,
-        },
-        {
-          icon: 'speedometer-outline',
-          title: 'Daily target',
-          subtitle: targetByCategory[selected.category],
-        },
-        {
-          icon: 'people-outline',
-          title: 'Participants',
-          subtitle: `${selected.participants} joined`,
-        },
-      ],
-      rewards: [
-        {
-          icon: 'trophy-outline',
-          title: 'Challenge badge',
-          subtitle: 'Shown on your profile',
-        },
-        {
-          icon: 'star-outline',
-          title: rewardPoints,
-          subtitle: 'Added when you finish',
-        },
-        {
-          icon: 'ribbon-outline',
-          title: 'Top 10 bonus',
-          subtitle: '+100 extra points',
-        },
-      ],
-    } as typeof mockChallenge;
-  }, [challengeError, challengeLoading, databaseChallenge, mockSelection]);
-
+const EMPTY_CHALLENGE: Challenge = { category: 'Steps', title: '', durationDays: 1, level: '', participants: 0, description: '', endsIn: { days: 0, hours: 0, minutes: 0 }, elapsedDays: 0, target: '', reward: '', rules: [], details: [], rewards: [] };
+function toScreenChallenge(source: CloudChallenge): Challenge {
+  const now = new Date(); const end = source.endDate ? new Date(`${source.endDate}T23:59:59`) : now; const start = source.startDate ? new Date(`${source.startDate}T00:00:00`) : now;
+  const remaining = Math.max(0, end.getTime() - now.getTime());
+  const rules = source.rules.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const validLocation = source.latitude !== null && source.longitude !== null && Number.isFinite(source.latitude) && Number.isFinite(source.longitude) && Math.abs(source.latitude) <= 90 && Math.abs(source.longitude) <= 180;
   return {
-    challenge,
-    challengeLoading,
-    challengeError,
-    loadChallenge,
-    joined,
-    toggleJoin,
-    tab,
-    setTab,
-    days,
-    toggleDay,
+    category: source.category, title: source.title, description: source.description,
+    durationDays: Math.max(1, source.durationDays), level: source.category, participants: source.participantCount,
+    endsIn: { days: Math.floor(remaining / 86400000), hours: Math.floor((remaining % 86400000) / 3600000), minutes: Math.floor((remaining % 3600000) / 60000) },
+    elapsedDays: Math.max(0, Math.min(source.durationDays, Math.floor((now.getTime() - start.getTime()) / 86400000) + 1)),
+    target: `${source.goalValue} ${source.goalUnit}`, reward: `${source.rewardPoints} pts`, rules: rules.length ? rules : [source.description],
+    details: [{ icon: 'calendar-outline', title: 'Duration', subtitle: `${source.durationDays} days` }, { icon: 'speedometer-outline', title: 'Goal', subtitle: `${source.goalValue} ${source.goalUnit}` }, { icon: 'people-outline', title: 'Participants', subtitle: `${source.participantCount} joined` }, ...(source.locationName ? [{ icon: 'location-outline' as const, title: 'Location', subtitle: source.locationName }] : [])],
+    rewards: [{ icon: 'trophy-outline', title: 'Challenge reward', subtitle: `${source.rewardPoints} points` }],
+    ...(validLocation ? { location: { latitude: source.latitude!, longitude: source.longitude!, label: source.locationName ?? undefined } } : {}),
   };
+}
+export function useChallengeViewModel(challengeId?: string) {
+  const key = challengeId?.trim() ?? '';
+  const [tab, setTab] = useState<DetailsTab>('Rules'); const [challenge, setChallenge] = useState(EMPTY_CHALLENGE);
+  const [resolvedChallengeId, setResolvedChallengeId] = useState('');
+  const [joined, setJoined] = useState(false); const [days, setDays] = useState<number[]>([]); const [loadedKey, setLoadedKey] = useState('');
+  const [isCompleted, setIsCompleted] = useState(false);
+  const ready = loadedKey === key && !!key; const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [saved, setSaved] = useState(false);
+  const [currentLocation, setCurrentLocation] = useState<MapCoordinate | null>(null); const [locationLoading, setLocationLoading] = useState(false); const [locationError, setLocationError] = useState('');
+  const refresh = useCallback(async () => {
+    if (!key) { setError('This challenge is unavailable.'); setLoadedKey(key); return; }
+    setError('');
+    try {
+      const [source, participation, isSaved] = await Promise.all([challengeRepository.getChallenge(key), challengeRepository.getParticipation(key), challengeRepository.getSaved(key)]);
+      setChallenge(toScreenChallenge(source)); setResolvedChallengeId(source.id); setJoined(participation?.status === 'active' || participation?.status === 'completed'); setIsCompleted(participation?.status === 'completed');
+      setDays(participation?.completedDays.filter((day) => day <= source.durationDays) ?? []); setSaved(isSaved);
+    } catch (e) { console.warn('Challenge details load failed:', e); setError(e instanceof Error ? e.message : 'Challenge information could not be loaded. Try again.'); }
+    finally { setLoadedKey(key); }
+  }, [key]);
+  useEffect(() => { void Promise.resolve().then(refresh); }, [refresh]);
+  const toggleJoin = useCallback(async () => {
+    if (!ready || busy) return false;
+    if (joined && isCompleted) { setError('Completed challenges cannot be withdrawn.'); return false; }
+    setBusy(true); setError(''); setMessage('');
+    try { if (joined) { await challengeRepository.withdraw(key); setJoined(false); setIsCompleted(false); setMessage('You have withdrawn. Your saved progress will remain if you rejoin.'); } else { await challengeRepository.join(key); setJoined(true); setIsCompleted(false); setMessage('You joined the challenge.'); } return true; }
+    catch (e) { console.warn('Challenge enrollment update failed:', e); setError(e instanceof Error ? e.message : 'Your enrollment could not be updated. Try again.'); return false; }
+    finally { setBusy(false); }
+  }, [ready, busy, key, joined, isCompleted]);
+  const toggleSaved = useCallback(async () => {
+    if (!ready || busy) return false;
+    setBusy(true); setError(''); setMessage('');
+    try { await challengeRepository.setSaved(key, !saved); setSaved(!saved); setMessage(saved ? 'Challenge removed from saved.' : 'Challenge saved.'); return true; }
+    catch (e) { console.warn('Challenge saved state update failed:', e); setError(e instanceof Error ? e.message : 'This challenge could not be saved. Please try again.'); return false; }
+    finally { setBusy(false); }
+  }, [ready, busy, key, saved]);
+  const toggleDay = useCallback(async (day: number) => {
+    if (!ready || !joined || busy || !Number.isInteger(day) || day < 1 || day > challenge.durationDays || day > challenge.elapsedDays) { setError('That progress update is not available yet.'); return; }
+    const completed = !days.includes(day); setBusy(true); setError(''); setMessage('');
+    try {
+      await challengeRepository.setDayProgress(key, day, completed);
+      const next = completed ? [...days, day].sort((a, b) => a - b) : days.filter((value) => value !== day);
+      setDays(next); setIsCompleted(next.length >= challenge.durationDays); setMessage('Progress updated.');
+    }
+    catch (e) { console.warn('Challenge progress update failed:', e); setError(e instanceof Error ? e.message : 'Progress could not be saved. Try again.'); }
+    finally { setBusy(false); }
+  }, [ready, joined, busy, challenge.durationDays, challenge.elapsedDays, days, key]);
+  const requestCurrentLocation = useCallback(async () => {
+    setLocationLoading(true); setLocationError('');
+    try { setCurrentLocation(await getCurrentLocation()); }
+    catch (e) { console.warn('Current location lookup failed:', e); setLocationError(e instanceof Error ? e.message : 'Your current location is unavailable. Check GPS and try again.'); }
+    finally { setLocationLoading(false); }
+  }, []);
+  return { challenge, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, busy, error, message, dismissFeedback: () => { setError(''); setMessage(''); }, refresh, currentLocation, requestCurrentLocation, locationLoading, locationError };
 }
