@@ -459,6 +459,7 @@ if (auth.isRestoring) {
       vm={vm}
       colors={colors}
       firstName={firstName}
+      onOpenChallenge={setSelectedChallengeId}
     />
   );
 }

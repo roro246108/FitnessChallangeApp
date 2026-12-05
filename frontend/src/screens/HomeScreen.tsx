@@ -6,6 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   StyleSheet,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -21,12 +22,14 @@ interface HomeScreenProps {
   vm: ReturnType<typeof useHomeViewModel>;
   colors: Colors;
   firstName: string;
+  onOpenChallenge: (challengeId: string) => void;
 }
 
 export default function HomeScreen({
   vm,
   colors,
   firstName,
+  onOpenChallenge,
 }: HomeScreenProps) {
   const actions = [
     { icon: '🏃', title: 'Log Workout', screen: 'Record Workout' },
@@ -89,6 +92,21 @@ export default function HomeScreen({
         </View>
 
         <ActivitySummary activity={vm.activity} colors={colors} />
+        <Text style={[styles.dataNote, { color: colors.muted }]}>
+          Step counts are unavailable because this app does not store step data.
+        </Text>
+
+        {vm.error ? (
+          <View style={[styles.feedback, { backgroundColor: colors.card }]}>
+            <Text style={[styles.feedbackText, { color: colors.text }]}>{vm.error}</Text>
+            <TouchableOpacity onPress={() => void vm.refresh()} accessibilityRole="button">
+              <Text style={{ color: colors.primary, fontWeight: '700', marginTop: 8 }}>Try again</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        {vm.isLoading ? (
+          <ActivityIndicator color={colors.primary} style={styles.loader} accessibilityLabel="Loading dashboard" />
+        ) : null}
 
         <View style={styles.actions}>
           {actions.map((item) => (
@@ -134,11 +152,15 @@ export default function HomeScreen({
             </TouchableOpacity>
           </View>
 
+          {!vm.isLoading && !vm.error && vm.challenges.length === 0 ? (
+            <Text style={[styles.emptyText, { color: colors.muted }]}>You have no active challenges yet.</Text>
+          ) : null}
           {vm.challenges.map((challenge) => (
             <ChallengeCard
               key={challenge.id}
               challenge={challenge}
               colors={colors}
+              onPress={onOpenChallenge}
             />
           ))}
         </View>
@@ -199,6 +221,11 @@ export default function HomeScreen({
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24 },
+  dataNote: { fontSize: 11, marginTop: -8, marginBottom: 16, textAlign: 'center' },
+  feedback: { borderRadius: 14, padding: 12, marginBottom: 16 },
+  feedbackText: { fontSize: 12, lineHeight: 18 },
+  loader: { marginBottom: 16 },
+  emptyText: { fontSize: 13, paddingVertical: 12 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

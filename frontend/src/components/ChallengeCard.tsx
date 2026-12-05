@@ -5,6 +5,7 @@ import {
   Text,
   StyleSheet,
   ImageBackground,
+  TouchableOpacity,
 } from 'react-native';
 
 import type { Challenge } from '../models/ActivityModel';
@@ -21,18 +22,24 @@ const challengeImages: Record<string, number> = {
 interface ChallengeCardProps {
   challenge: Challenge;
   colors: Colors;
+  onPress?: (challengeId: string) => void;
 }
 
 export default function ChallengeCard({
   challenge,
   colors,
+  onPress,
 }: ChallengeCardProps) {
   const imageSource =
     challengeImages[challenge.category] ??
     challengeImages.Steps;
 
   return (
-    <View
+    <TouchableOpacity
+      activeOpacity={onPress ? 0.8 : 1}
+      accessibilityRole={onPress ? 'button' : undefined}
+      accessibilityLabel={onPress ? `Open ${challenge.title}` : undefined}
+      onPress={onPress ? () => onPress(challenge.id) : undefined}
       style={[
         styles.card,
         { backgroundColor: colors.card },
@@ -95,7 +102,7 @@ export default function ChallengeCard({
       <Text style={styles.reward}>
         +{challenge.reward} 👑
       </Text>
-    </View>
+    </TouchableOpacity>
   );
 }
 
