@@ -34,7 +34,7 @@ export default function ChallengeDetailsScreen({
   onSubmitProof,
 }: Props) {
   const { colors } = useTheme();
-  const { challenge: c, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, busy, error, message, refresh, currentLocation, requestCurrentLocation, locationLoading, locationError } =
+  const { challenge: c, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, loading: challengeLoading, busy, error: challengeError, message, refresh: loadChallenge, currentLocation, requestCurrentLocation, locationLoading, locationError } =
     useChallengeViewModel(challengeId);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
 
@@ -225,7 +225,7 @@ export default function ChallengeDetailsScreen({
         onNavigate={onNavigate}
       />
 
-      {!!error && <Pressable disabled={busy} onPress={() => { void refresh(); }} accessibilityRole="button"><Text style={[styles.feedback, { color: '#D94A4A' }]}>{error}  Tap to retry.</Text></Pressable>}
+      {!!challengeError && <Pressable disabled={busy} onPress={() => { void loadChallenge(); }} accessibilityRole="button"><Text style={[styles.feedback, { color: '#D94A4A' }]}>{challengeError}  Tap to retry.</Text></Pressable>}
       {!!message && <Text style={[styles.feedback, { color: colors.primary }]}>{message}</Text>}
       <ConfirmSheet
         visible={confirmWithdraw}

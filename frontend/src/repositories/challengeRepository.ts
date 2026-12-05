@@ -35,6 +35,26 @@ export type CloudParticipation = {
   completedDays: number[];
 };
 
+export type ChallengeRecord = {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  duration_days: number;
+  goal_value: number;
+  goal_unit: string;
+  rules: string;
+  reward_points: number;
+  image_url: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  status: string;
+  latitude: number | null;
+  longitude: number | null;
+  location_name: string | null;
+  participant_count: number;
+};
+
 type ChallengeRow = {
   id: string;
   title: string;
@@ -658,4 +678,26 @@ export const challengeRepository = {
   },
 };
 
-};
+export async function getChallengesFromDatabase(): Promise<ChallengeRecord[]> {
+  const challenges = await challengeRepository.getCatalog();
+
+  return challenges.map((challenge) => ({
+    id: challenge.id,
+    title: challenge.title,
+    description: challenge.description,
+    category: challenge.category,
+    duration_days: challenge.durationDays,
+    goal_value: challenge.goalValue,
+    goal_unit: challenge.goalUnit,
+    rules: challenge.rules,
+    reward_points: challenge.rewardPoints,
+    image_url: challenge.imageUrl,
+    start_date: challenge.startDate,
+    end_date: challenge.endDate,
+    status: challenge.status,
+    latitude: challenge.latitude,
+    longitude: challenge.longitude,
+    location_name: challenge.locationName,
+    participant_count: challenge.participantCount,
+  }));
+}

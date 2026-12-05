@@ -44,10 +44,6 @@ export default function RegisterScreen({
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [message, setMessage] = useState('');
   const [messageIsError, setMessageIsError] = useState(true);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const handleRegister = async () => {
-    if (isLoading) return;
 
   const handleRegister = async () => {
     if (isSubmitting) return;
@@ -117,7 +113,7 @@ export default function RegisterScreen({
             style={styles.input}
             autoCapitalize="words"
             textContentType="name"
-            editable={!isLoading}
+            editable={!isSubmitting}
           />
 
           <Text style={styles.label}>Username</Text>
@@ -144,7 +140,7 @@ export default function RegisterScreen({
             autoCapitalize="none"
             autoCorrect={false}
             textContentType="emailAddress"
-            editable={!isLoading}
+            editable={!isSubmitting}
           />
 
           <Text style={styles.label}>Password</Text>
@@ -159,11 +155,11 @@ export default function RegisterScreen({
               secureTextEntry={!showPassword}
               autoCapitalize="none"
               textContentType="newPassword"
-              editable={!isLoading}
+              editable={!isSubmitting}
             />
 
             <TouchableOpacity
-              disabled={isLoading}
+              disabled={isSubmitting}
               onPress={() =>
                 setShowPassword((current) => !current)
               }
@@ -186,11 +182,11 @@ export default function RegisterScreen({
               secureTextEntry={!showConfirmPassword}
               autoCapitalize="none"
               textContentType="newPassword"
-              editable={!isLoading}
+              editable={!isSubmitting}
             />
 
             <TouchableOpacity
-              disabled={isLoading}
+              disabled={isSubmitting}
               onPress={() =>
                 setShowConfirmPassword((current) => !current)
               }
@@ -218,7 +214,7 @@ export default function RegisterScreen({
           <TouchableOpacity
             style={styles.termsRow}
             activeOpacity={0.8}
-            disabled={isLoading}
+            disabled={isSubmitting}
             onPress={() =>
               setAcceptedTerms((current) => !current)
             }
@@ -258,7 +254,7 @@ export default function RegisterScreen({
             activeOpacity={0.85}
             style={[
               styles.primaryButton,
-              isLoading && styles.disabledButton,
+              isSubmitting && styles.disabledButton,
             ]}
             onPress={handleRegister}
             disabled={isSubmitting}
@@ -299,7 +295,7 @@ export default function RegisterScreen({
 
             <TouchableOpacity
               onPress={onLogin}
-              disabled={isLoading}
+              disabled={isSubmitting}
             >
               <Text style={styles.footerLink}>
                 Log In

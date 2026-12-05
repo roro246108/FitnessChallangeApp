@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 import {
   View,
@@ -144,7 +144,7 @@ function AppContent() {
     vm: adminVm,
   };
 
-if (auth.isInitializing || auth.isRestoring) {
+if (auth.isRestoring) {
   return (
     <View
       style={[

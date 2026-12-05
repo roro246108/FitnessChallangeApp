@@ -29,7 +29,7 @@ export function useChallengeViewModel(challengeId?: string) {
   const [resolvedChallengeId, setResolvedChallengeId] = useState('');
   const [joined, setJoined] = useState(false); const [days, setDays] = useState<number[]>([]); const [loadedKey, setLoadedKey] = useState('');
   const [isCompleted, setIsCompleted] = useState(false);
-  const ready = loadedKey === key && !!key; const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [saved, setSaved] = useState(false);
+  const ready = loadedKey === key && !!key; const loading = !!key && loadedKey !== key; const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [saved, setSaved] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<MapCoordinate | null>(null); const [locationLoading, setLocationLoading] = useState(false); const [locationError, setLocationError] = useState('');
   const refresh = useCallback(async () => {
     if (!key) { setError('This challenge is unavailable.'); setLoadedKey(key); return; }
@@ -74,5 +74,5 @@ export function useChallengeViewModel(challengeId?: string) {
     catch (e) { console.warn('Current location lookup failed:', e); setLocationError(e instanceof Error ? e.message : 'Your current location is unavailable. Check GPS and try again.'); }
     finally { setLocationLoading(false); }
   }, []);
-  return { challenge, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, busy, error, message, dismissFeedback: () => { setError(''); setMessage(''); }, refresh, currentLocation, requestCurrentLocation, locationLoading, locationError };
+  return { challenge, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, loading, busy, error, message, dismissFeedback: () => { setError(''); setMessage(''); }, refresh, currentLocation, requestCurrentLocation, locationLoading, locationError };
 }
