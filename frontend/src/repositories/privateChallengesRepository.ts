@@ -45,6 +45,8 @@ interface ChallengeRow {
     status: ChallengeMember['status'];
     result: number | null;
     rank: number | null;
+    // Only for Steps and Distance challenges.
+    last_synced?: string | null;
   }[];
 }
 
@@ -86,6 +88,7 @@ export const privateChallengesRepository = {
             status: member.status,
             result: member.result,
             rank: member.rank,
+            lastSynced: member.last_synced ?? null,
           };
         }),
       }));

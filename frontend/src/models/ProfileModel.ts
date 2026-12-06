@@ -68,6 +68,9 @@ export interface ProfileWorkout {
   minutes: number;
   calories: number;
   date: string; // YYYY-MM-DD
+  // When the workout was saved (the database's created_at). Record Workout
+  // asks only for a date, so this is the only real time of day there is.
+  savedAt: string;
 }
 
 export interface ProfileChallenge {
@@ -77,6 +80,9 @@ export interface ProfileChallenge {
   durationDays: number;
   rewardPoints: number;
   joinedOn: string; // YYYY-MM-DD
+  // The challenge's own dates (YYYY-MM-DD). Null when it has none.
+  startDate: string | null;
+  endDate: string | null;
   isActive: boolean;
   isCompleted: boolean;
 }
@@ -95,6 +101,9 @@ export interface ProfileRecords {
   workouts: ProfileWorkout[]; // newest first, never in the future
   challenges: ProfileChallenge[];
   badges: ProfileBadge[];
+  // Steps saved from the iPhone step counter (daily_activity). Null when
+  // they cannot be read.
+  totalSteps: number | null;
 }
 
 export interface ProfileStats {
@@ -329,14 +338,23 @@ export function getActiveChallenges(
   today: string,
 ) {
   return challenges
-    .filter((challenge) => challenge.isActive)
+    .filter(
+      (challenge) =>
+        challenge.isActive &&
+        // Not started yet, or already over.
+        !(challenge.startDate !== null && challenge.startDate > today) &&
+        !(challenge.endDate !== null && challenge.endDate < today),
+    )
     .map((challenge) => {
-      const daysSinceJoined = Math.round(
-        (Date.parse(today) - Date.parse(challenge.joinedOn)) / 86_400_000,
+      // Day 1 is the challenge's start date. A challenge without dates
+      // starts for each member on the day they joined.
+      const firstDay = challenge.startDate ?? challenge.joinedOn;
+      const daysSinceStart = Math.round(
+        (Date.parse(today) - Date.parse(firstDay)) / 86_400_000,
       );
       const day = Math.min(
         challenge.durationDays,
-        Math.max(1, daysSinceJoined + 1),
+        Math.max(1, daysSinceStart + 1),
       );
 
       return {
@@ -362,17 +380,73 @@ const BADGE_ICONS: Record<string, string> = {
   active_days: '📅',
 };
 
-// Nothing records steps or the time of a workout yet.
-const BADGES_COMING_SOON = ['steps', 'morning_workouts'];
+// Early Bird: a workout saved between 05:00 and 09:59 Egypt time on the
+// same day as its workout date. The database uses exactly the same rule.
+export const MORNING_FROM_HOUR = 5;
+export const MORNING_TO_HOUR = 10; // not included
 
-// Earned badges first, then the ones that can be earned now.
+let cairoFormat: Intl.DateTimeFormat | null | undefined;
+
+// The Egypt date (YYYY-MM-DD) and hour of a saved time. Null when the phone
+// cannot convert time zones.
+function toCairo(savedAt: string): { date: string; hour: number } | null {
+  if (cairoFormat === undefined) {
+    try {
+      cairoFormat = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Africa/Cairo',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        hourCycle: 'h23',
+      });
+    } catch {
+      cairoFormat = null;
+    }
+  }
+
+  const time = Date.parse(savedAt);
+
+  if (!cairoFormat || Number.isNaN(time)) {
+    return null;
+  }
+
+  const parts = Object.fromEntries(
+    cairoFormat.formatToParts(time).map((part) => [part.type, part.value]),
+  );
+
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    hour: Number(parts.hour) % 24,
+  };
+}
+
+// The number of Early Bird workouts. Null when it cannot be worked out here.
+export function countMorningWorkouts(workouts: ProfileWorkout[]): number | null {
+  let count = 0;
+
+  for (const workout of workouts) {
+    const saved = toCairo(workout.savedAt);
+
+    if (!saved) {
+      return null;
+    }
+
+    if (
+      saved.date === workout.date &&
+      saved.hour >= MORNING_FROM_HOUR &&
+      saved.hour < MORNING_TO_HOUR
+    ) {
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
+// Earned badges first, then the others.
 export function getBadgePreview(badges: ProfileBadge[]) {
-  const order = (badge: ProfileBadge): number =>
-    badge.unlocked
-      ? 0
-      : BADGES_COMING_SOON.includes(badge.criteriaType)
-        ? 2
-        : 1;
+  const order = (badge: ProfileBadge): number => (badge.unlocked ? 0 : 1);
 
   return [...badges]
     .sort((a, b) => order(a) - order(b))
@@ -435,3 +509,64 @@ export const emptyPreferences: FitnessPreferences = {
   activities: [],
   challengeTypes: [],
 };
+
+// ----- Profile photo -----
+
+// The same limits as the "avatars" bucket in Supabase Storage.
+export const AVATAR_MAX_BYTES = 2 * 1024 * 1024;
+export const AVATAR_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+
+// A photo chosen from the gallery, not saved yet.
+export interface PickedPhoto {
+  // Shown in the preview.
+  previewUri: string;
+  // The photo's bytes as Base64 text.
+  base64: string;
+  mimeType: string;
+}
+
+// Number of bytes in a Base64 text.
+export function getBase64Size(base64: string): number {
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+
+  return Math.floor((base64.length * 3) / 4) - padding;
+}
+
+// Why the photo cannot be saved, or null when it can.
+export function getPhotoProblem(photo: PickedPhoto): string | null {
+  if (!AVATAR_TYPES[photo.mimeType]) {
+    return 'Please choose a JPEG, PNG or WebP photo.';
+  }
+
+  if (getBase64Size(photo.base64) > AVATAR_MAX_BYTES) {
+    return 'This photo is larger than 2 MB. Please choose a smaller photo.';
+  }
+
+  return null;
+}
+
+// Base64 text -> bytes, for uploading.
+export function base64ToBytes(base64: string): Uint8Array {
+  const text = atob(base64);
+  const bytes = new Uint8Array(text.length);
+
+  for (let index = 0; index < text.length; index += 1) {
+    bytes[index] = text.charCodeAt(index);
+  }
+
+  return bytes;
+}
+
+// "<user id>/<time>.jpg". Every upload gets a new name, so phones never show
+// an old copy of the previous photo.
+export function getAvatarPath(
+  userId: string,
+  mimeType: string,
+  now: number,
+): string {
+  return `${userId}/${now}.${AVATAR_TYPES[mimeType]}`;
+}
