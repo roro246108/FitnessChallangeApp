@@ -7,7 +7,6 @@ import {
   ScrollView,
   StyleSheet,
   StatusBar,
-  Image,
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -18,19 +17,17 @@ import BottomNav from '../components/BottomNav';
 import { useTheme } from '../theme/useTheme';
 import type { Colors } from '../theme/Color';
 
-import ProgressRing from '../components/ProgressRing';
-import ActivityHistory from '../components/ActivityHistory';
 import ConfirmSheet from '../components/ConfirmSheet';
 import CelebrationModal from '../components/CelebrationModal';
 import GoalItem from '../components/GoalItem';
 import NewGoalModal from '../components/NewGoalModal';
+import CalendarEventCard from '../components/CalendarEventCard';
 
-import { INK, CATEGORY_IMAGE } from '../data/goalMeta';
+import { INK } from '../data/goalMeta';
 
 import useMyGoalsViewModel, {
   GOAL_FILTERS,
   GOAL_RANGES,
-  STREAK,
   type Goal,
 } from '../viewmodels/useMyGoalsViewModel';
 
@@ -45,11 +42,6 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
   const vm = useMyGoalsViewModel();
 
   const [pendingDelete, setPendingDelete] = useState<Goal | null>(null);
-
-  const { data } = vm;
-
-  const maxBar = Math.max(...data.chart.values, data.chart.goalLine);
-  const CHART_H = 120;
 
   const completionPercentage =
     vm.rangeGoalsCount > 0
@@ -132,248 +124,21 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
           })}
         </View>
 
-        {/* Steps summary */}
-        <View
-          style={[
-            styles.stepsCard,
-            { backgroundColor: colors.card },
-          ]}
-        >
-          <ProgressRing percent={vm.percent} />
-
-          <View style={styles.stepsInfo}>
-            <Text style={styles.muted}>{data.periodLabel}</Text>
-
-            <Text style={styles.stepsBig}>
-              {data.steps.current.toLocaleString('en-US')}
-            </Text>
-
-            <Text style={styles.mutedSmall}>
-              of {data.steps.goal.toLocaleString('en-US')} steps
-            </Text>
-
-            <View
-              style={[
-                styles.changePill,
-                { backgroundColor: colors.lime },
-              ]}
-            >
-              <Text style={styles.changeText}>
-                ▲ {data.change}% {data.compareLabel}
-              </Text>
-            </View>
-          </View>
-
-          {/* Realistic running shoe image */}
-          <Image
-            source={{ uri: CATEGORY_IMAGE.Steps }}
-            style={styles.stepsHeroImage}
-            resizeMode="cover"
-            accessibilityLabel="Running shoes"
-          />
-
-          <View style={styles.stepsRemainingBadge}>
-            <Feather
-              name="target"
-              size={20}
-              color="#FFFFFF"
-            />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.remainingBig}>
-                {Math.max(data.steps.goal - data.steps.current, 0)
-                  .toLocaleString('en-US')}
-              </Text>
-              <Text style={styles.remainingLabel}>steps to go</Text>
-            </View>
-          </View>
+        <View style={[styles.card, { backgroundColor: colors.card }]}>
+          <Text style={styles.cardTitle}>Activity tracking unavailable</Text>
+          <Text style={styles.mutedSmall}>
+            Steps, calories, workouts, activity history, and streaks are not connected to a device health service. Connect and configure a supported health API before displaying measured activity here.
+          </Text>
         </View>
-
-        {/* Statistics */}
-        <View style={styles.statsRow}>
-          {data.stats.map((stat) => (
-            <View key={stat.label} style={styles.statTile}>
-              <Text style={styles.statIcon}>{stat.icon}</Text>
-              <Text style={styles.statValue}>{stat.value}</Text>
-              <Text style={styles.statLabel}>{stat.label}</Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Activity chart */}
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: colors.card },
-          ]}
-        >
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Activity</Text>
-            <Text style={styles.mutedSmall}>
-              {data.chart.unitLabel}
-            </Text>
-          </View>
-
-          <View style={[styles.chart, { height: CHART_H }]}>
-            {/* Goal target line */}
-            <View
-              style={[
-                styles.goalLine,
-                {
-                  bottom:
-                    (data.chart.goalLine / maxBar) * CHART_H,
-                  borderColor: colors.lime,
-                },
-              ]}
-            />
-
-            {data.chart.values.map((value, index) => {
-              const reached = value >= data.chart.goalLine;
-
-              return (
-                <View
-                  key={data.chart.labels[index]}
-                  style={styles.barCol}
-                >
-                  <View
-                    style={[
-                      styles.bar,
-                      {
-                        height: Math.max(
-                          (value / maxBar) * CHART_H,
-                          4,
-                        ),
-                        backgroundColor: reached
-                          ? colors.lime
-                          : colors.primary,
-                      },
-                    ]}
-                  />
-                </View>
-              );
-            })}
-          </View>
-
-          <View style={styles.chartLabels}>
-            {data.chart.labels.map((label) => (
-              <Text
-                key={label}
-                style={[
-                  styles.barLabel,
-                  { color: colors.muted },
-                ]}
-              >
-                {label}
-              </Text>
-            ))}
-          </View>
-
-          <View style={styles.chartLegend}>
-            <View style={styles.legendItem}>
-              <View
-                style={[
-                  styles.legendDot,
-                  { backgroundColor: colors.lime },
-                ]}
-              />
-              <Text style={styles.mutedSmall}>Goal reached</Text>
-            </View>
-
-            <View style={styles.legendItem}>
-              <View
-                style={[
-                  styles.legendDot,
-                  { backgroundColor: colors.primary },
-                ]}
-              />
-              <Text style={styles.mutedSmall}>Below goal</Text>
-            </View>
-          </View>
-        </View>
-
-        {/* Streak */}
-        <View
-          style={[
-            styles.streakCard,
-            { backgroundColor: colors.primary },
-          ]}
-        >
-          <View style={styles.streakTop}>
-            <View style={styles.streakHeading}>
-              <Text style={styles.streakEmoji}>🔥</Text>
-
-              <View>
-                <Text style={styles.streakBig}>
-                  {STREAK.days} day streak
-                </Text>
-                <Text style={styles.streakSub}>
-                  Best streak: {STREAK.best} days
-                </Text>
-              </View>
-            </View>
-
-            <TouchableOpacity
-              style={styles.calendarButton}
-              onPress={() => onNavigate?.('Activity History')}
-              activeOpacity={0.8}
-            >
-              <Feather
-                name="calendar"
-                size={15}
-                color="#FFFFFF"
-              />
-              <Text style={styles.calendarButtonText}>
-                View calendar
-              </Text>
-              <Feather
-                name="chevron-right"
-                size={16}
-                color="#FFFFFF"
-              />
-            </TouchableOpacity>
-          </View>
-
-          <View style={styles.streakDots}>
-            {STREAK.last7.map((done, index) => (
-              <View key={index} style={styles.dotCol}>
-                <View
-                  style={[
-                    styles.dot,
-                    {
-                      backgroundColor: done
-                        ? colors.lime
-                        : 'rgba(255,255,255,0.25)',
-                    },
-                  ]}
-                >
-                  {done && (
-                    <Feather
-                      name="check"
-                      size={15}
-                      color={INK}
-                    />
-                  )}
-                </View>
-
-                <Text style={styles.dotLabel}>
-                  {STREAK.dayLabels[index]}
-                </Text>
-              </View>
-            ))}
-          </View>
-        </View>
-
-        {/* Existing activity history calendar */}
-        <ActivityHistory />
-
         {/* Today's goals header */}
         <View style={styles.sectionHeader}>
           <View style={{ flex: 1 }}>
             <Text style={styles.sectionTitle}>
               {vm.range === 'Day'
-                ? "Today's goals"
+                ? 'Day goals'
                 : vm.range === 'Week'
-                  ? "This week's goals"
-                  : "This month's goals"}
+                  ? 'Week goals'
+                  : 'Month goals'}
             </Text>
 
             <Text style={styles.sectionSubtitle}>
@@ -407,8 +172,7 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
           {GOAL_FILTERS.map((filter) => {
             const active = filter === vm.filter;
 
-            const label =
-              filter === 'Done' ? 'Completed' : filter;
+            const label = filter;
 
             return (
               <TouchableOpacity
@@ -443,21 +207,23 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
         {/* Goals list */}
         {!!vm.error && <Text style={{ color: '#D94A4A', fontSize: 13, fontWeight: '700', marginBottom: 12 }}>{vm.error}</Text>}
         {!!vm.message && <Text style={{ color: colors.primary, fontSize: 13, fontWeight: '700', marginBottom: 12 }}>{vm.message}</Text>}
-        {vm.loading && <Text style={[styles.mutedSmall, { marginBottom: 10 }]}>Loading saved goals…</Text>}
+        {vm.loading && !vm.loaded && <Text style={[styles.mutedSmall, { marginBottom: 10 }]}>Loading saved goals…</Text>}
         {vm.visibleGoals.length > 0 ? (
           vm.visibleGoals.map((goal) => (
+            <View key={goal.id}>
             <GoalItem
-              key={goal.id}
               goal={goal}
+              dateState={vm.statusFor(goal)}
               colors={colors}
               disabled={vm.operationBusy}
               onAdd={() => vm.addProgress(goal.id)}
-              onToggle={() => vm.toggleComplete(goal.id)}
               onEdit={() => vm.openEdit(goal)}
               onDelete={() => setPendingDelete(goal)}
             />
+            <CalendarEventCard sourceType="goal" sourceId={goal.id} title={goal.title} />
+            </View>
           ))
-        ) : (
+        ) : vm.loaded && !vm.error ? (
           <View
             style={[
               styles.empty,
@@ -471,14 +237,18 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
             />
 
             <Text style={styles.emptyTitle}>
-              No goals here yet
+              {vm.rangeGoalsCount === 0 ? 'No goals here yet' : 'No goals in this state'}
             </Text>
 
             <Text style={styles.mutedSmall}>
-              Tap “Set new goal” to add one.
+              {vm.rangeGoalsCount === 0 ? 'Tap “Set new goal” to add one.' : 'Choose another state to review your goals.'}
             </Text>
           </View>
-        )}
+        ) : vm.loaded && vm.error && vm.visibleGoals.length === 0 ? (
+          <TouchableOpacity onPress={() => { void vm.refresh(); }} accessibilityRole="button">
+            <Text style={styles.mutedSmall}>Goals could not be loaded. Tap to retry.</Text>
+          </TouchableOpacity>
+        ) : null}
 
         {/* Goal progress overview */}
         <View
@@ -623,6 +393,7 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
 
       {/* New / Edit goal modal */}
       <NewGoalModal
+        key={vm.formVisible ? `${vm.editing ? `edit-${vm.editing.id}` : 'new'}-${vm.range}` : 'closed'}
         visible={vm.formVisible}
         editing={vm.editing}
         colors={colors}

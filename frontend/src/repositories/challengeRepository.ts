@@ -3,6 +3,8 @@ import {
   getSupabaseConfigurationError,
   supabase,
 } from '../services/supabase/supabaseClient';
+import { isParticipationJoinable, normalizeCompletedDays } from '../domain/phase2';
+import { utcDateKey } from '../domain/challengeDay';
 
 export type CloudChallenge = {
   id: string;
@@ -10,8 +12,8 @@ export type CloudChallenge = {
   description: string;
   category: string;
   durationDays: number;
-  goalValue: number;
-  goalUnit: string;
+  goalValue: number | null;
+  goalUnit: string | null;
   rules: string;
   rewardPoints: number;
   imageUrl: string | null;
@@ -21,7 +23,7 @@ export type CloudChallenge = {
   latitude: number | null;
   longitude: number | null;
   locationName: string | null;
-  participantCount: number;
+  participantCount: number | null;
 };
 
 export type CloudParticipation = {
@@ -35,14 +37,37 @@ export type CloudParticipation = {
   completedDays: number[];
 };
 
-type ChallengeRow = {
+<<<<<<< Updated upstream
+=======
+export type ChallengeRecord = {
   id: string;
   title: string;
   description: string;
   category: string;
   duration_days: number;
-  goal_value: number;
-  goal_unit: string;
+  goal_value: number | null;
+  goal_unit: string | null;
+  rules: string;
+  reward_points: number;
+  image_url: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  status: string;
+  latitude: number | null;
+  longitude: number | null;
+  location_name: string | null;
+  participant_count: number | null;
+};
+
+>>>>>>> Stashed changes
+type ChallengeRow = {
+  id: string;
+  title: string;
+  description: string | null;
+  category: string;
+  duration_days: number;
+  goal_value: number | null;
+  goal_unit: string | null;
   rules: string | null;
   reward_points: number;
   image_url: string | null;
@@ -56,15 +81,6 @@ type ChallengeRow = {
 
 const LEGACY_STEP_ID = 'steps-7';
 const LEGACY_STEP_TITLE = '7-Day Step Challenge';
-
-const localDateKey = () => {
-  const date = new Date();
-
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(
-    2,
-    '0',
-  )}-${String(date.getDate()).padStart(2, '0')}`;
-};
 
 const config = () => {
   const message = getSupabaseConfigurationError();
@@ -90,11 +106,11 @@ function mapChallenge(row: ChallengeRow): CloudChallenge {
   return {
     id: row.id,
     title: row.title,
-    description: row.description,
+    description: row.description ?? '',
     category: row.category,
     durationDays: Number(row.duration_days),
-    goalValue: Number(row.goal_value),
-    goalUnit: row.goal_unit,
+    goalValue: row.goal_value === null ? null : Number(row.goal_value),
+    goalUnit: row.goal_unit ?? null,
     rules: row.rules ?? '',
     rewardPoints: Number(row.reward_points),
     imageUrl: row.image_url,
@@ -104,29 +120,8 @@ function mapChallenge(row: ChallengeRow): CloudChallenge {
     latitude: row.latitude === null ? null : Number(row.latitude),
     longitude: row.longitude === null ? null : Number(row.longitude),
     locationName: row.location_name,
-    participantCount: 0,
+    participantCount: null,
   };
-}
-
-async function getParticipantCount(
-  challengeId: string,
-): Promise<number> {
-  const { count, error } = await supabase
-    .from('challenge_participants')
-    .select('id', { count: 'exact', head: true })
-    .eq('challenge_id', challengeId)
-    .in('status', ['active', 'completed']);
-
-  if (error) {
-    console.warn(
-      'Challenge participant count is unavailable:',
-      error,
-    );
-
-    return 0;
-  }
-
-  return count ?? 0;
 }
 
 function friendly(error: unknown): Error {
@@ -224,10 +219,7 @@ export const challengeRepository = {
       if (error) throw error;
 
       return await Promise.all(
-        ((data ?? []) as ChallengeRow[]).map(async (row) => ({
-          ...mapChallenge(row),
-          participantCount: await getParticipantCount(row.id),
-        })),
+        ((data ?? []) as ChallengeRow[]).map((row) => mapChallenge(row)),
       );
     } catch (error) {
       throw friendly(error);
@@ -263,10 +255,7 @@ export const challengeRepository = {
 
       const challenge = mapChallenge(data as ChallengeRow);
 
-      return {
-        ...challenge,
-        participantCount: await getParticipantCount(challenge.id),
-      };
+      return challenge;
     } catch (error) {
       throw friendly(error);
     }
@@ -296,15 +285,12 @@ export const challengeRepository = {
         joinedAt: p.joined_at,
         completedAt: p.completed_at,
         challenge,
-        completedDays: [
-          ...new Set(
-            progress
-              .map((item) => Number(item.day_number))
-              .filter(
-                (day) => Number.isInteger(day) && day > 0,
-              ),
-          ),
-        ],
+        completedDays: normalizeCompletedDays(
+          progress
+            .filter((item) => Number(item.progress_value) > 0)
+            .map((item) => Number(item.day_number)),
+          challenge.durationDays,
+        ),
       };
     } catch (error) {
       throw friendly(error);
@@ -324,7 +310,7 @@ export const challengeRepository = {
           'id,challenge_id,user_id,joined_at,status,progress,completed_at',
         )
         .eq('user_id', uid)
-        .in('status', ['active', 'completed'])
+        .in('status', ['joined', 'completed', 'withdrawn'])
         .order('joined_at', { ascending: false });
 
       if (error) throw error;
@@ -353,48 +339,38 @@ export const challengeRepository = {
         ),
       );
 
-      const counts = new Map(
-        await Promise.all(
-          ids.map(
-            async (id) =>
-              [id, await getParticipantCount(id)] as const,
-          ),
-        ),
-      );
+      const participantIds = rows.map((row) => row.id);
+      const { data: progressRows, error: progressError } = await supabase
+        .from('challenge_progress')
+        .select('participant_id,day_number,progress_value')
+        .in('participant_id', participantIds);
+      if (progressError) throw progressError;
+      const daysByParticipant = new Map<string, number[]>();
+      for (const progress of progressRows ?? []) {
+        if (Number(progress.progress_value) <= 0) continue;
+        const days = daysByParticipant.get(progress.participant_id) ?? [];
+        days.push(Number(progress.day_number));
+        daysByParticipant.set(progress.participant_id, days);
+      }
 
-      return await Promise.all(
-        rows.flatMap((p) => {
+      return rows.flatMap((p) => {
           const challenge = byId.get(p.challenge_id);
 
           if (!challenge) return [];
 
           return [
-            dayRows(p.id).then((progress) => ({
+            ({
               id: p.id,
               challengeId: p.challenge_id,
               status: p.status,
               progress: Number(p.progress ?? 0),
               joinedAt: p.joined_at,
               completedAt: p.completed_at,
-              challenge: {
-                ...challenge,
-                participantCount:
-                  counts.get(p.challenge_id) ?? 0,
-              },
-              completedDays: [
-                ...new Set(
-                  progress
-                    .map((item) => Number(item.day_number))
-                    .filter(
-                      (day) =>
-                        Number.isInteger(day) && day > 0,
-                    ),
-                ),
-              ],
-            })),
+              challenge,
+              completedDays: normalizeCompletedDays(daysByParticipant.get(p.id) ?? [], challenge.durationDays),
+            }),
           ];
-        }),
-      );
+        });
     } catch (error) {
       throw friendly(error);
     }
@@ -405,7 +381,7 @@ export const challengeRepository = {
       const uid = await userId();
       const id = await resolveChallengeId(idOrLegacy);
       const challenge = await this.getChallenge(id);
-      const today = localDateKey();
+      const today = utcDateKey();
 
       if (
         challenge.status !== 'active' &&
@@ -432,10 +408,7 @@ export const challengeRepository = {
 
       const existing = await findParticipation(id, uid);
 
-      if (
-        existing?.status === 'active' ||
-        existing?.status === 'completed'
-      ) {
+      if (!isParticipationJoinable(existing?.status ?? null)) {
         throw new Error(
           'You already joined this challenge.',
         );
@@ -445,7 +418,7 @@ export const challengeRepository = {
         const { error } = await supabase
           .from('challenge_participants')
           .update({
-            status: 'active',
+            status: 'joined',
             joined_at: new Date().toISOString(),
             completed_at: null,
           })
@@ -459,7 +432,7 @@ export const challengeRepository = {
           .insert({
             challenge_id: id,
             user_id: uid,
-            status: 'active',
+            status: 'joined',
             progress: 0,
           });
 
@@ -476,7 +449,7 @@ export const challengeRepository = {
       const id = await resolveChallengeId(idOrLegacy);
       const p = await findParticipation(id, uid);
 
-      if (!p || p.status !== 'active') {
+      if (!p || p.status !== 'joined') {
         throw new Error(
           'There is no active enrollment to withdraw from.',
         );
@@ -559,99 +532,15 @@ export const challengeRepository = {
     completed: boolean,
   ): Promise<void> {
     try {
-      const uid = await userId();
+      await userId();
       const id = await resolveChallengeId(idOrLegacy);
-
-      const participation = await findParticipation(id, uid);
-
-      if (
-        !participation ||
-        !['active', 'completed'].includes(participation.status)
-      ) {
-        throw new Error(
-          'Join this challenge before updating progress.',
-        );
-      }
-
-      const challenge = await this.getChallenge(id);
-
-      if (
-        !Number.isInteger(day) ||
-        day < 1 ||
-        day > challenge.durationDays
-      ) {
-        throw new Error(
-          'Enter valid challenge progress.',
-        );
-      }
-
-      if (!challenge.startDate) {
-        throw new Error(
-          'Challenge dates are not configured, so progress cannot be updated.',
-        );
-      }
-
-      const date = new Date(
-        `${challenge.startDate}T00:00:00.000Z`,
-      );
-
-      date.setUTCDate(date.getUTCDate() + day - 1);
-
-      const dateKey = date.toISOString().slice(0, 10);
-
-      if (completed) {
-        const { error } = await supabase
-          .from('challenge_progress')
-          .upsert(
-            {
-              participant_id: participation.id,
-              progress_date: dateKey,
-              day_number: day,
-              progress_value: 1,
-              note: 'Daily challenge progress',
-            },
-            {
-              onConflict: 'participant_id,progress_date',
-            },
-          );
-
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('challenge_progress')
-          .delete()
-          .eq('participant_id', participation.id)
-          .eq('progress_date', dateKey);
-
-        if (error) throw error;
-      }
-
-      const {
-        data: progressRows,
-        error: progressError,
-      } = await supabase
-        .from('challenge_progress')
-        .select('progress_value')
-        .eq('participant_id', participation.id);
-
-      if (progressError) throw progressError;
-
-      const complete =
-        (progressRows ?? []).length >= challenge.durationDays;
-
-      const { error: updateError } = await supabase
-        .from('challenge_participants')
-        .update({
-          progress: (progressRows ?? []).length,
-          status: complete ? 'completed' : 'active',
-          completed_at: complete
-            ? new Date().toISOString()
-            : null,
-        })
-        .eq('id', participation.id)
-        .eq('user_id', uid);
-
-      if (updateError) throw updateError;
+      if (!Number.isSafeInteger(day) || day < 1) throw new Error('Enter valid challenge progress.');
+      const { error } = await supabase.rpc('record_challenge_day_progress', {
+        p_challenge_id: id,
+        p_day_number: day,
+        p_completed: completed,
+      });
+      if (error) throw error;
     } catch (error) {
       throw friendly(error);
     }

@@ -1,21 +1,45 @@
-import { useMemo, useState } from 'react';
-import {
-  getAchievements,
-  getActiveChallenges,
-  getActivityData,
-  getChallenges,
-} from '../models/ActivityModel';
+import { useCallback, useEffect, useState } from 'react';
+import type { ActivityData, Achievement, Challenge } from '../models/ActivityModel';
+import { dashboardRepository } from '../repositories/dashboardRepository';
+
+const EMPTY_ACTIVITY: ActivityData = {
+  steps: 0,
+  stepsGoal: 10000,
+  calories: 0,
+  caloriesGoal: 500,
+  workoutMinutes: 0,
+  workoutGoal: 60,
+  weeklyWorkouts: 0,
+  weeklyWorkoutGoal: 5,
+  activityLabel: 'No workout logged today',
+  streak: 0,
+};
 
 export default function useHomeViewModel() {
   const [darkMode, setDarkMode] = useState<boolean>(true);
   const [history, setHistory] = useState<string[]>(['Home']);
+  const [activity, setActivity] = useState<ActivityData>(EMPTY_ACTIVITY);
+  const [challenges, setChallenges] = useState<Challenge[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
   const activeScreen = history[history.length - 1];
 
-  const activity = useMemo(() => getActivityData(), []);
-  const challenges = useMemo(() => getChallenges(), []);
-  const activeChallenges = useMemo(() => getActiveChallenges(), []);
-  const achievements = useMemo(() => getAchievements(), []);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const dashboard = await dashboardRepository.fetchDashboard();
+      setActivity(dashboard.activity);
+      setChallenges(dashboard.challenges);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Your dashboard could not be loaded. Retry.');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void Promise.resolve().then(refresh); }, [refresh]);
 
   const toggleTheme = (): void => {
     setDarkMode((current) => !current);
@@ -53,7 +77,10 @@ export default function useHomeViewModel() {
     goBack,
     activity,
     challenges,
-    activeChallenges,
-    achievements,
+    activeChallenges: challenges,
+    achievements: [] as Achievement[],
+    loading,
+    error,
+    refresh,
   };
 }

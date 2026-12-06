@@ -1,4 +1,5 @@
 import * as Location from 'expo-location';
+import { DeviceLocationError, getCurrentDeviceCoordinate } from '../../integrations/device/location/locationService';
 
 // A place picked with the phone's GPS, ready to save on a challenge.
 export interface ChallengeLocation {
@@ -35,23 +36,11 @@ async function describePlace(latitude: number, longitude: number): Promise<strin
 // Asks for permission, then reads the current position once.
 export async function getCurrentChallengeLocation(): Promise<LocationResult> {
   try {
-    const servicesOn = await Location.hasServicesEnabledAsync();
-    if (!servicesOn) {
-      return { ok: false, message: 'Location is turned off on this device. Turn it on in Settings and try again.' };
-    }
-    const permission = await Location.requestForegroundPermissionsAsync();
-    if (permission.status !== 'granted') {
-      return {
-        ok: false,
-        message: permission.canAskAgain
-          ? 'Location permission was denied. Tap "Use my location" again to allow it.'
-          : 'Location permission is blocked. Allow location for this app in your phone Settings.',
-      };
-    }
-    const position = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-    const { latitude, longitude } = position.coords;
+    const { latitude, longitude } = await getCurrentDeviceCoordinate({ requireEnabledServices: true });
     return { ok: true, location: { latitude, longitude, locationName: await describePlace(latitude, longitude) } };
-  } catch {
+  } catch (error) {
+    if (error instanceof DeviceLocationError) return { ok: false, message: error.message };
+    console.warn('Challenge location lookup failed:', error);
     return { ok: false, message: 'Could not get your location. Check that location is on and try again.' };
   }
 }

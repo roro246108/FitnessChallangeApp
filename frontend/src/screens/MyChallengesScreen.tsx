@@ -2,7 +2,6 @@
 import React from 'react';
 import {
   ActivityIndicator,
-  FlatList,
   Image,
   Pressable,
   RefreshControl,
@@ -16,6 +15,7 @@ import BrandHeader from '../components/BrandHeader';
 import BottomNav from '../components/BottomNav';
 import { CHALLENGE_IMAGES } from '../data/challengeImages';
 import { useTheme } from '../theme/useTheme';
+import CalendarEventCard from '../components/CalendarEventCard';
 import useMyChallengesViewModel, {
   type JoinedChallenge,
   type MyChallengeFilter,
@@ -32,6 +32,8 @@ const FILTERS: MyChallengeFilter[] = [
   'All',
   'Active',
   'Completed',
+  'Cancelled',
+  'Withdrawn',
 ];
 
 export default function MyChallengesScreen({
@@ -82,7 +84,7 @@ export default function MyChallengesScreen({
           style={[
             styles.statusBadge,
             {
-              backgroundColor: item.isCompleted
+              backgroundColor: item.state === 'completed'
                 ? lime
                 : isDark
                   ? '#35265B'
@@ -93,10 +95,10 @@ export default function MyChallengesScreen({
           <Text
             style={[
               styles.statusText,
-              { color: item.isCompleted ? '#171326' : colors.primary },
+              { color: item.state === 'completed' ? '#171326' : colors.primary },
             ]}
           >
-            {item.isCompleted ? 'Completed' : 'Active'}
+            {item.state[0].toUpperCase() + item.state.slice(1)}
           </Text>
         </View>
       </View>
@@ -121,7 +123,7 @@ export default function MyChallengesScreen({
             styles.progressFill,
             {
               width: `${item.progress}%`,
-              backgroundColor: item.isCompleted ? lime : colors.primary,
+              backgroundColor: item.state === 'completed' ? lime : colors.primary,
             },
           ]}
         />
@@ -135,7 +137,7 @@ export default function MyChallengesScreen({
             color={secondaryText}
           />
           <Text style={[styles.meta, { color: secondaryText }]}>
-            {item.participants} joined
+            {item.participants}
           </Text>
         </View>
 
@@ -153,13 +155,15 @@ export default function MyChallengesScreen({
 
       <View style={styles.cardFooter}>
         <Text style={[styles.remaining, { color: secondaryText }]}>
-          {item.isCompleted
+          {item.state === 'completed'
             ? 'All challenge days completed!'
-            : `${item.daysLeft} days remaining`}
+            : item.state === 'cancelled' ? 'This challenge was cancelled.'
+            : item.state === 'withdrawn' ? 'You withdrew from this challenge.'
+            : `${item.completedDays} of ${item.durationDays} days logged`}
         </Text>
 
         <View style={styles.footerActions}>
-          {!item.isCompleted && (
+          {item.state === 'active' && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Upload evidence for ${item.title}`}
@@ -194,20 +198,20 @@ export default function MyChallengesScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={
-              item.isCompleted
+              item.state !== 'active'
                 ? `View ${item.title} details`
                 : `Continue ${item.title}`
             }
             onPress={() => onOpenChallenge(item.id)}
             style={[
               styles.detailsButton,
-              !item.isCompleted && styles.footerActionButton,
+              item.state === 'active' && styles.footerActionButton,
               {
-                backgroundColor: item.isCompleted
+                backgroundColor: item.state !== 'active'
                   ? 'transparent'
                   : colors.primary,
                 borderColor: colors.primary,
-                borderWidth: item.isCompleted ? 1 : 0,
+                borderWidth: item.state !== 'active' ? 1 : 0,
               },
             ]}
           >
@@ -215,20 +219,21 @@ export default function MyChallengesScreen({
               style={[
                 styles.detailsButtonText,
                 {
-                  color: item.isCompleted ? colors.primary : '#FFFFFF',
+                  color: item.state !== 'active' ? colors.primary : '#FFFFFF',
                 },
               ]}
             >
-              {item.isCompleted ? 'View details' : 'Continue'}
+              {item.state === 'active' ? 'Continue' : 'View details'}
             </Text>
             <Ionicons
               name="arrow-forward"
               size={16}
-              color={item.isCompleted ? colors.primary : '#FFFFFF'}
+              color={item.state !== 'active' ? colors.primary : '#FFFFFF'}
             />
           </Pressable>
         </View>
       </View>
+      <CalendarEventCard sourceType="challenge" sourceId={item.id} title={item.title} />
     </View>
   );
 
@@ -382,11 +387,7 @@ export default function MyChallengesScreen({
             </View>
 
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {vm.filter === 'Completed'
-                ? 'No completed challenges yet'
-                : vm.filter === 'Active'
-                  ? 'No active challenges'
-                  : 'Your journey starts here'}
+              {vm.filter === 'All' ? 'Your journey starts here' : `No ${vm.filter.toLowerCase()} challenges`}
             </Text>
 
             <Text
@@ -417,13 +418,14 @@ export default function MyChallengesScreen({
             )}
           </View>
         ) : (
-          <FlatList
-            data={vm.challenges}
-            keyExtractor={(item) => item.id}
-            renderItem={renderChallenge}
-            scrollEnabled={false}
-            ItemSeparatorComponent={() => <View style={{ height: 14 }} />}
-          />
+          <View>
+            {vm.challenges.map((item, index) => (
+              <React.Fragment key={item.id}>
+                {renderChallenge({ item })}
+                {index < vm.challenges.length - 1 && <View style={{ height: 14 }} />}
+              </React.Fragment>
+            ))}
+          </View>
         )}
 
         <Pressable

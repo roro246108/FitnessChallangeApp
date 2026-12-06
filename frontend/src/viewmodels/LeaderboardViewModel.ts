@@ -187,7 +187,6 @@ export default function useLeaderboardViewModel({
     message: '',
     messageType: 'info',
   });
-
   const filteredLeaderboardUsers = useMemo<LeaderboardUser[]>(() => {
     if (filter === 'Friends') {
       const friendRankedUsers = [

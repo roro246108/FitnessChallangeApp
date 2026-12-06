@@ -1,55 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ChallengeMapProps, MapCoordinate } from './ChallengeMap.types';
+import { loadGoogleMaps, type GoogleLatLng, type GoogleMapInstance, type GoogleMarkerInstance } from '../integrations/google/maps/webMapsLoader';
 
-type LatLng = { lat: number; lng: number };
-interface GoogleBounds { extend(point: LatLng): void }
-interface GoogleMapInstance { setCenter(point: LatLng): void; setZoom(zoom: number): void; fitBounds(bounds: GoogleBounds): void }
-interface GoogleMarkerInstance { setMap(map: GoogleMapInstance | null): void; setPosition(point: LatLng): void }
-interface GoogleMapsApi {
-  maps: {
-    Map: new (element: HTMLElement, options: { center: LatLng; zoom: number; gestureHandling: string; mapTypeControl: boolean; fullscreenControl: boolean }) => GoogleMapInstance;
-    Marker: new (options: { map: GoogleMapInstance; position: LatLng; title: string; label?: string }) => GoogleMarkerInstance;
-    LatLngBounds: new () => GoogleBounds;
-  };
-}
-declare global { interface Window { google?: GoogleMapsApi } }
+const toLatLng = ({ latitude, longitude }: MapCoordinate): GoogleLatLng => ({ lat: latitude, lng: longitude });
 
-let mapsLoader: Promise<GoogleMapsApi> | null = null;
-function loadGoogleMaps(apiKey: string): Promise<GoogleMapsApi> {
-  if (window.google?.maps) return Promise.resolve(window.google);
-  if (mapsLoader) return mapsLoader;
-  mapsLoader = new Promise<GoogleMapsApi>((resolve, reject) => {
-    const script = document.createElement('script');
-    script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly`;
-    script.async = true;
-    script.dataset.fitnessGoogleMaps = 'true';
-    script.onload = () => {
-      if (window.google?.maps) resolve(window.google);
-      else { mapsLoader = null; reject(new Error('Google Maps did not initialize.')); }
-    };
-    script.onerror = () => {
-      script.remove();
-      mapsLoader = null;
-      reject(new Error('Google Maps could not be loaded. Check your key, allowed referrers, and network connection.'));
-    };
-    document.head.appendChild(script);
-  });
-  return mapsLoader;
-}
-
-const toLatLng = ({ latitude, longitude }: MapCoordinate): LatLng => ({ lat: latitude, lng: longitude });
-
-export default function ChallengeMap({ challengeTitle, challengeLocation, userLocation }: ChallengeMapProps) {
+export default function ChallengeMap({ challengeTitle, challengeLocation, userLocation, liveLocations = [] }: ChallengeMapProps) {
   const container = useRef<HTMLDivElement | null>(null);
   const map = useRef<GoogleMapInstance | null>(null);
   const challengeMarker = useRef<GoogleMarkerInstance | null>(null);
   const userMarker = useRef<GoogleMarkerInstance | null>(null);
+  const liveMarkers = useRef(new Map<string, GoogleMarkerInstance>());
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
   const [retryCount, setRetryCount] = useState(0);
   const apiKey = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY;
-  const center = challengeLocation ?? userLocation ?? null;
+  const center = challengeLocation ?? userLocation ?? liveLocations[0]?.coordinate ?? null;
 
   useEffect(() => {
     let active = true;
@@ -105,6 +71,24 @@ export default function ChallengeMap({ challengeTitle, challengeLocation, userLo
       mapInstance.setZoom(15);
     }
   }, [loaded, challengeLocation, userLocation, challengeTitle, center]);
+
+  useEffect(() => {
+    if (!loaded || !map.current || !window.google) return;
+    const google = window.google;
+    const wanted = new Set(liveLocations.map((item) => item.userId));
+    for (const [userId, marker] of liveMarkers.current) {
+      if (!wanted.has(userId)) { marker.setMap(null); liveMarkers.current.delete(userId); }
+    }
+    for (const item of liveLocations) {
+      const position = toLatLng(item.coordinate);
+      const marker = liveMarkers.current.get(item.userId);
+      if (marker) marker.setPosition(position);
+      else liveMarkers.current.set(item.userId, new google.maps.Marker({
+        map: map.current, position, title: `Live participant, updated ${new Date(item.updatedAt).toLocaleTimeString()}`,
+        label: 'L',
+      }));
+    }
+  }, [loaded, liveLocations]);
 
   if (!center) {
     return <View style={styles.message}><Text style={styles.messageText}>A map will appear when challenge coordinates or your current location are available.</Text></View>;

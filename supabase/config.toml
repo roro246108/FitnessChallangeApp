@@ -1,0 +1,9 @@
+[functions.calendar]
+# Google must be able to reach the OAuth callback without a Supabase JWT.
+# All app operations verify the user's Supabase JWT inside the function.
+verify_jwt = false
+
+[functions.cleanup-live-locations]
+# This endpoint authenticates a dedicated high-entropy scheduler secret itself.
+# Never send the service-role key to an external scheduler.
+verify_jwt = false

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, Animated, Pressable, StyleSheet, StatusBar, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/useTheme';
@@ -17,6 +17,8 @@ import ChallengeMap from '../components/ChallengeMap';
 import { RulesCard, WhyJoin } from '../components/RulesCard';
 import { CHALLENGE_IMAGES } from '../data/challengeImages';
 import { CHALLENGE_TABS, useChallengeViewModel } from '../viewmodels/useChallengeViewModel';
+import useLiveLocationViewModel from '../viewmodels/useLiveLocationViewModel';
+import CalendarEventCard from '../components/CalendarEventCard';
 
 interface Props {
   challengeId: string;
@@ -34,9 +36,15 @@ export default function ChallengeDetailsScreen({
   onSubmitProof,
 }: Props) {
   const { colors } = useTheme();
+<<<<<<< Updated upstream
   const { challenge: c, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, busy, error, message, refresh, currentLocation, requestCurrentLocation, locationLoading, locationError } =
+=======
+  const { challenge: c, resolvedChallengeId, challengeStatus, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, loading: challengeLoading, busy, error: challengeError, message, refresh: loadChallenge, currentLocation, requestCurrentLocation, locationLoading, locationError } =
+>>>>>>> Stashed changes
     useChallengeViewModel(challengeId);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const challengeClosed = challengeStatus === 'cancelled' || challengeStatus === 'completed';
+  const live = useLiveLocationViewModel(resolvedChallengeId, joined && !isCompleted && challengeStatus === 'active');
 
   const [scrollY] = useState(() => new Animated.Value(0));
   const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
@@ -47,7 +55,7 @@ export default function ChallengeDetailsScreen({
   const pressTo = (v: number) =>
     Animated.spring(joinScale, { toValue: v, useNativeDriver: NATIVE, speed: 40 }).start();
 
-  if (challengeLoading || !c) {
+  if (challengeLoading || !c || (challengeError && !resolvedChallengeId)) {
     return (
       <View style={[styles.root, styles.loadingState, { backgroundColor: colors.background }]}>
         <StatusBar barStyle="light-content" />
@@ -77,7 +85,7 @@ export default function ChallengeDetailsScreen({
 
   const onJoinPress = () => {
     if (!ready || busy) return;
-    if (isCompleted) return;
+    if (isCompleted || challengeClosed) return;
     if (joined) setConfirmWithdraw(true);
     else void toggleJoin();
   };
@@ -118,7 +126,7 @@ export default function ChallengeDetailsScreen({
                   onPress={onJoinPress}
                   onPressIn={() => pressTo(0.97)}
                   onPressOut={() => pressTo(1)}
-                  disabled={!ready || busy || isCompleted}
+                  disabled={!ready || busy || isCompleted || challengeClosed}
                   style={[
                     styles.cta,
                     joined
@@ -127,7 +135,7 @@ export default function ChallengeDetailsScreen({
                   ]}
                 >
                   <Text style={[styles.ctaText, { color: joined ? colors.primary : '#171326' }]}>
-                    {isCompleted ? 'Completed' : joined ? 'Withdraw' : 'Join Challenge'}
+                    {isCompleted ? 'Completed' : challengeStatus === 'cancelled' ? 'Cancelled' : challengeStatus === 'completed' ? 'Challenge ended' : joined ? 'Withdraw' : 'Join Challenge'}
                   </Text>
                   {!joined && <Ionicons name="arrow-forward" size={20} color="#171326" />}
                 </Pressable>
@@ -149,7 +157,7 @@ export default function ChallengeDetailsScreen({
               </Pressable>
             </View>
 
-            {joined && !isCompleted && (
+            {joined && !isCompleted && !challengeClosed && (
               <Pressable
                   onPress={() => onSubmitProof(resolvedChallengeId, c.title)}
                 style={[styles.proofBtn, { borderColor: colors.primary }]}
@@ -160,13 +168,14 @@ export default function ChallengeDetailsScreen({
             )}
           </FadeInUp>
 
-          {joined && (
+          {joined && !challengeClosed && (
             <FadeInUp>
               <MyProgressCard
                 durationDays={c.durationDays}
                 elapsedDays={c.elapsedDays}
                 reward={c.reward}
                 done={days}
+                canUpdate={ready && joined && !isCompleted && challengeStatus === 'active' && !busy}
                 onToggle={toggleDay}
               />
             </FadeInUp>
@@ -206,15 +215,26 @@ export default function ChallengeDetailsScreen({
                   challengeTitle={c.title}
                   challengeLocation={challengeLocation}
                   userLocation={currentLocation}
+                  liveLocations={live.locations.map((item) => ({ userId: item.userId, coordinate: item, updatedAt: item.updatedAt }))}
                 />
+                {joined && !isCompleted && <>
+                  <Text style={[styles.locationCaption, { color: colors.muted }]}>Sharing starts only when you choose it. Active locations are visible to joined participants while they remain fresh.</Text>
+                  <Pressable onPress={() => { void (live.sharing ? live.stop() : live.start()); }} disabled={live.busy} style={[styles.locationButton, { backgroundColor: live.sharing ? '#D94A4A' : colors.primary }]}>
+                    {live.busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.locationButtonText}>{live.sharing ? 'Stop live sharing' : 'Start live sharing'}</Text>}
+                  </Pressable>
+                  {live.locations.length > 0 && <Text style={[styles.locationCaption, { color: colors.muted }]}>{live.locations.length} active participant location{live.locations.length === 1 ? '' : 's'} · refreshed automatically</Text>}
+                  {!!live.error && <Pressable onPress={() => { void live.refresh(); }}><Text style={[styles.locationCaption, { color: '#D94A4A' }]}>{live.error} Tap to retry.</Text></Pressable>}
+                  {!!live.message && <Text style={[styles.locationCaption, { color: colors.primary }]}>{live.message}</Text>}
+                </>}
                 <Pressable onPress={() => { void requestCurrentLocation(); }} disabled={locationLoading} style={[styles.locationButton, { backgroundColor: colors.primary }]}>
                   {locationLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.locationButtonText}>{currentLocation ? 'Refresh my location' : 'Show my location'}</Text>}
                 </Pressable>
                 {!!locationError && <Text style={[styles.locationCaption, { color: '#D94A4A' }]}>{locationError}</Text>}
               </View>
+              <CalendarEventCard sourceType="challenge" sourceId={resolvedChallengeId} title={c.title} />
             </>}
             {tab === 'Rewards' && c.rewards.map((r) => <InfoRow key={r.title} {...r} />)}
-            {tab === 'Community' && <CommunityTab challengeTitle={c.title} />}
+              {tab === 'Community' && <CommunityTab challengeId={resolvedChallengeId} />}
           </View>
         </View>
       </Animated.ScrollView>
@@ -235,6 +255,7 @@ export default function ChallengeDetailsScreen({
         onCancel={() => setConfirmWithdraw(false)}
         onConfirm={() => {
           setConfirmWithdraw(false);
+          if (live.sharing) void live.stop();
           void toggleJoin();
         }}
       />

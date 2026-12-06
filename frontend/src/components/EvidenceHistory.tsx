@@ -1,38 +1,60 @@
-import React, { useState } from 'react';
-import { View, Text, Image, TouchableOpacity, StyleSheet } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { View, Text, Image, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/useTheme';
 import { STATUS_COLORS } from '../theme/uploadEvidenceStyles';
 import ConfirmSheet from './ConfirmSheet';
 import type { EvidenceRecord } from '../viewmodels/useEvidenceHistory';
 
-const STATUS_LABEL = { pending: 'Pending', verified: 'Verified', rejected: 'Rejected' } as const;
+const STATUS_LABEL = { pending: 'Legacy pending', verified: 'Approved', rejected: 'Rejected' } as const;
 const STATUS_COLOR = {
   pending: STATUS_COLORS.pending,
   verified: STATUS_COLORS.verified,
   rejected: STATUS_COLORS.rejected,
 } as const;
 
-function Thumb({ uri }: { uri: string }) {
+function Thumb({ recordId, uri, hasImage, onRefresh }: { recordId: string; uri: string; hasImage: boolean; onRefresh?: () => Promise<string | null> }) {
   const { colors } = useTheme();
   const [failed, setFailed] = useState(false);
-  if (!uri || failed) {
+  const [refreshing, setRefreshing] = useState(false);
+  const attemptedRecordIds = useRef(new Set<string>());
+  const refreshInFlight = useRef(false);
+  const refreshOnce = useCallback(async () => {
+    if (refreshInFlight.current) return;
+    if (!hasImage || !onRefresh || attemptedRecordIds.current.has(recordId)) { setFailed(true); return; }
+    attemptedRecordIds.current.add(recordId);
+    refreshInFlight.current = true;
+    setRefreshing(true);
+    let refreshed: string | null = null;
+    try { refreshed = await onRefresh(); } catch { /* fall back to the neutral thumbnail */ }
+    refreshInFlight.current = false;
+    setRefreshing(false);
+    if (!refreshed) setFailed(true);
+  }, [hasImage, onRefresh, recordId]);
+
+  if (!hasImage || failed || (!uri && !refreshing)) {
     return (
       <View style={[styles.thumb, { backgroundColor: colors.track }]}>
         <Ionicons name="image-outline" size={22} color={colors.muted} />
       </View>
     );
   }
-  return <Image source={{ uri }} style={styles.thumb} onError={() => setFailed(true)} />;
+  if (refreshing) return <ActivityIndicator color={colors.primary} style={styles.thumb} />;
+  return <Image source={{ uri }} style={styles.thumb} onError={() => { void refreshOnce(); }} />;
 }
 
 interface Props {
   records: EvidenceRecord[];
   onDelete: (id: string) => void;
   onToggleVisibility: (id: string) => void;
+  loading?: boolean;
+  loaded?: boolean;
+  error?: string;
+  onRefresh?: () => void;
+  onRefreshPreview?: (id: string) => Promise<string | null>;
 }
 
-export default function EvidenceHistory({ records, onDelete, onToggleVisibility }: Props) {
+export default function EvidenceHistory({ records, onDelete, onToggleVisibility, loading = false, loaded = true, error = '', onRefresh, onRefreshPreview }: Props) {
   const { colors } = useTheme();
   const [pendingDelete, setPendingDelete] = useState<EvidenceRecord | null>(null);
 
@@ -43,21 +65,26 @@ export default function EvidenceHistory({ records, onDelete, onToggleVisibility 
         <Text style={[styles.count, { color: colors.muted }]}>{records.length}</Text>
       </View>
 
-      {records.length === 0 ? (
+      {loading && <ActivityIndicator color={colors.primary} style={{ padding: 16 }} />}
+      {!!error && <TouchableOpacity onPress={onRefresh}><Text style={[styles.emptyText, { color: colors.muted }]}>{error} Tap to retry.</Text></TouchableOpacity>}
+
+      {!loading && records.length === 0 && (!loaded || !error) ? (
         <View style={[styles.empty, { backgroundColor: colors.card }]}>
           <Text style={{ fontSize: 28 }}>📸</Text>
           <Text style={[styles.emptyText, { color: colors.muted }]}>
             No proofs yet. Your uploads for this challenge will show up here.
           </Text>
         </View>
-      ) : (
+      ) : !loading && records.length > 0 ? (
         records.map((r) => {
           const d = new Date(r.submittedAt);
           const color = STATUS_COLOR[r.status];
           const shared = r.visibility === 'community';
           return (
             <View key={r.id} style={[styles.row, { backgroundColor: colors.card, borderColor: colors.track }]}>
-              <Thumb uri={r.uri} />
+              <TouchableOpacity disabled={!r.storagePath} accessibilityLabel="Evidence image">
+                <Thumb recordId={r.id} uri={r.uri ?? ''} hasImage={Boolean(r.storagePath)} onRefresh={onRefreshPreview ? () => onRefreshPreview(r.id) : undefined} />
+              </TouchableOpacity>
 
               <View style={{ flex: 1 }}>
                 <Text style={[styles.date, { color: colors.text }]}>
@@ -93,12 +120,12 @@ export default function EvidenceHistory({ records, onDelete, onToggleVisibility 
             </View>
           );
         })
-      )}
+      ) : null}
 
       <ConfirmSheet
         visible={!!pendingDelete}
         title="Delete this submission?"
-        message="The evidence record and uploaded photo will be permanently deleted. This can't be undone."
+        message="The evidence record and uploaded media will be permanently deleted. This can't be undone."
         confirmLabel="Yes, delete"
         cancelLabel="Keep it"
         onCancel={() => setPendingDelete(null)}

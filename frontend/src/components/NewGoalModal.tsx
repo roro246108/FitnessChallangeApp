@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -12,16 +12,11 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import type { Colors } from '../theme/Color';
-import {
-  CATEGORY_UNIT,
-  GOAL_CATEGORIES,
-  GOAL_RANGES,
-  type Goal,
-  type GoalCategory,
-  type GoalRange,
-  type NewGoalInput,
-} from '../viewmodels/useMyGoalsViewModel';
+import { CATEGORY_UNIT, GOAL_CATEGORIES, GOAL_RANGES, type GoalCategory, type GoalPeriod, type NewGoalInput } from '../domain/goals';
+import type { StoredGoal as Goal } from '../repositories/goalRepository';
 import { CATEGORY_ICON, INK } from '../data/goalMeta';
+import { validateGoalInput } from '../domain/phase2';
+type GoalRange = GoalPeriod;
 
 interface Props {
   visible: boolean;
@@ -35,32 +30,25 @@ interface Props {
 }
 
 export default function NewGoalModal({ visible, editing, colors, defaultPeriod, onClose, onSave, operationError, saving = false }: Props) {
-  const [title, setTitle] = useState('');
-  const [category, setCategory] = useState<GoalCategory>('Steps');
-  const [targetText, setTargetText] = useState('');
-  const [period, setPeriod] = useState<GoalRange>(defaultPeriod);
+  const [title, setTitle] = useState(editing?.title ?? '');
+  const [category, setCategory] = useState<GoalCategory>(editing?.category ?? 'Steps');
+  const [targetText, setTargetText] = useState(editing ? String(editing.target) : '');
+  const [period, setPeriod] = useState<GoalRange>(editing?.period ?? defaultPeriod);
   const [error, setError] = useState('');
 
-  useEffect(() => {
-    if (!visible) return;
-    if (editing) {
-      setTitle(editing.title);
-      setCategory(editing.category);
-      setTargetText(String(editing.target));
-      setPeriod(editing.period);
-    } else {
-      setTitle('');
-      setCategory('Steps');
-      setTargetText('');
-      setPeriod(defaultPeriod);
+  const submit = () => {
+    const normalizedTarget = targetText.trim();
+    if (!/^\d+$/.test(normalizedTarget)) {
+      setError('Enter a whole target number greater than 0.');
+      return;
+    }
+    const target = Number(normalizedTarget);
+    const validationError = validateGoalInput({ title, category, period, target });
+    if (validationError) {
+      setError(validationError);
+      return;
     }
     setError('');
-  }, [visible, defaultPeriod, editing]);
-
-  const submit = () => {
-    const target = Number(targetText.trim());
-    if (title.trim().length < 2) return setError('Give your goal a name (at least 2 letters).');
-    if (!/^\d+$/.test(targetText.trim()) || !Number.isSafeInteger(target) || target <= 0) return setError('Enter a whole target number greater than 0.');
     onSave({ title, category, target, period });
   };
 

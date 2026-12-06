@@ -89,7 +89,6 @@ export default function HomeScreen({
         </View>
 
         <ActivitySummary activity={vm.activity} colors={colors} />
-
         <View style={styles.actions}>
           {actions.map((item) => (
             <TouchableOpacity

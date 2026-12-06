@@ -11,13 +11,15 @@ import { Feather } from '@expo/vector-icons';
 
 import type { Colors } from '../theme/Color';
 import type { Goal } from '../viewmodels/useMyGoalsViewModel';
+import { MANUAL_PROGRESS_AMOUNT } from '../viewmodels/useMyGoalsViewModel';
 import { CATEGORY_IMAGE, INK } from '../data/goalMeta';
+import type { GoalDateState } from '../domain/goals';
 
 interface Props {
   goal: Goal;
+  dateState: GoalDateState;
   colors: Colors;
   onAdd: () => void;
-  onToggle: () => void;
   onEdit: () => void;
   onDelete: () => void;
   disabled?: boolean;
@@ -25,14 +27,16 @@ interface Props {
 
 export default function GoalItem({
   goal,
+  dateState,
   colors,
   onAdd,
-  onToggle,
   onEdit,
   onDelete,
   disabled = false,
 }: Props) {
-  const done = goal.current >= goal.target;
+  const done = dateState === 'completed';
+  const canAdd = dateState === 'active';
+  const stateLabel = dateState[0].toUpperCase() + dateState.slice(1);
   const pct =
     goal.target > 0
       ? Math.min(Math.max(goal.current / goal.target, 0), 1)
@@ -71,6 +75,9 @@ export default function GoalItem({
           <Text style={[styles.sub, { color: colors.muted }]}>
             {goal.current.toLocaleString('en-US')} /{' '}
             {goal.target.toLocaleString('en-US')} {goal.unit}
+          </Text>
+          <Text style={[styles.stateLabel, { color: done ? colors.lime : dateState === 'active' ? colors.primary : colors.muted }]}>
+            {stateLabel} · {goal.startDate}{goal.endDate ? ` – ${goal.endDate}` : ' onward'}
           </Text>
         </View>
 
@@ -151,16 +158,20 @@ export default function GoalItem({
           >
             {done
               ? 'Goal completed!'
-              : `${remaining.toLocaleString('en-US')} ${goal.unit} left`}
+              : dateState === 'upcoming'
+                ? `Starts ${goal.startDate}`
+                : dateState === 'expired'
+                  ? `Ended ${goal.endDate ?? 'previously'}`
+                  : `${remaining.toLocaleString('en-US')} ${goal.unit} left`}
           </Text>
         </View>
 
         <TouchableOpacity
           onPress={onAdd}
-          disabled={disabled || done}
+          disabled={disabled || !canAdd}
           activeOpacity={0.8}
           accessibilityLabel={
-            isWater ? 'Add water progress' : 'Log goal progress'
+            `Log ${MANUAL_PROGRESS_AMOUNT[goal.category]} ${goal.unit}`
           }
           style={[
             styles.actionBtn,
@@ -174,7 +185,7 @@ export default function GoalItem({
                 ? colors.track
                 : colors.primary,
               borderWidth: isWater && !done ? 1 : 0,
-              opacity: done ? 0.65 : 1,
+              opacity: canAdd ? 1 : 0.65,
             },
           ]}
         >
@@ -203,35 +214,12 @@ export default function GoalItem({
           >
             {done
               ? 'Completed'
-              : isWater
-                ? 'Add glass'
-                : 'Log progress'}
+              : !canAdd
+                ? stateLabel
+                : `Log +${MANUAL_PROGRESS_AMOUNT[goal.category]} ${goal.unit}`}
           </Text>
         </TouchableOpacity>
       </View>
-
-      {!done && (
-        <TouchableOpacity
-          onPress={onToggle}
-          disabled={disabled}
-          style={styles.markDone}
-          activeOpacity={0.8}
-        >
-          <Feather
-            name="check-circle"
-            size={14}
-            color={colors.muted}
-          />
-          <Text
-            style={[
-              styles.markDoneText,
-              { color: colors.muted },
-            ]}
-          >
-            Mark done
-          </Text>
-        </TouchableOpacity>
-      )}
 
       {done && (
         <View style={styles.completedMessage}>
@@ -280,6 +268,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 5,
   },
+  stateLabel: { fontSize: 10, fontWeight: '700', marginTop: 4 },
   rightActions: {
     alignItems: 'flex-end',
     justifyContent: 'space-between',
