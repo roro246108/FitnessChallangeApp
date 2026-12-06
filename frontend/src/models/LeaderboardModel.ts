@@ -118,31 +118,22 @@ export function getAchievementIcon(type: string): string {
   return ACHIEVEMENT_ICONS[type] ?? '🎖';
 }
 
-const plural = (count: number, word: string): string =>
-  `${count.toLocaleString()} ${word}${count === 1 ? '' : 's'}`;
-
-// Used when the database row has no description.
-export function describeAchievement({ type, target }: AchievementCriteria): string {
-  switch (type) {
-    case 'workouts':
-      return `Complete ${plural(target, 'workout')}`;
-    case 'streak':
-      return `Work out ${plural(target, 'day')} in a row`;
-    case 'challenges':
-      return `Complete ${plural(target, 'public challenge')}`;
-    case 'steps':
-      return `Reach ${plural(target, 'step')} synced from an iPhone`;
-    case 'morning_workouts':
-      return `Record ${plural(target, 'workout')} between 5:00 and 10:00 on the day you do them`;
-    case 'workout_types':
-      return `Try ${plural(target, 'different workout type')}`;
-    case 'calories':
-      return `Burn ${target.toLocaleString()} calories`;
-    case 'active_days':
-      return `Work out on ${plural(target, 'different day')}`;
-    default:
-      return 'Keep moving to earn this badge';
-  }
+function toLeaderboardUser(
+  user: MockUser,
+  isCurrentUser = false,
+): LeaderboardUser {
+  return {
+    id: user.id,
+    name: user.displayName,
+    username: user.username,
+    initials: user.initials,
+    avatarColor: user.avatarColor,
+    totalPoints: user.points.allTime,
+    pointsByPeriod: toPointsByPeriod(user.points),
+    activeChallengeIds: [...user.activeChallengeIds],
+    streak: user.streak,
+    ...(isCurrentUser && { isCurrentUser: true }),
+  };
 }
 
 // The longest run of days in a row with at least one workout.

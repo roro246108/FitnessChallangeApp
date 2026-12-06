@@ -1,5 +1,3 @@
-import type { ImageSourcePropType } from 'react-native';
-
 export const thirtyDayChallengeId = 'strength-30';
 
 export type MockCommunityRelationship =
@@ -20,7 +18,6 @@ export interface MockUser {
   username: string;
   initials: string;
   avatarColor: string;
-  avatar?: ImageSourcePropType;
   points: MockPoints;
   workouts: number;
   streak: number;
@@ -44,7 +41,6 @@ export const mockCurrentUser: MockCurrentUser = {
   username: 'rawan_fit',
   initials: 'RA',
   avatarColor: '#C5B7F9',
-  avatar: require('../assets/avatars/rawan.jpg'),
   points: {
     weekly: 480,
     monthly: 980,
@@ -66,7 +62,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'lina_runs',
     initials: 'LI',
     avatarColor: '#B9A6FF',
-    avatar: require('../assets/avatars/lina.jpg'),
     points: {
       weekly: 455,
       monthly: 1050,
@@ -85,7 +80,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'omar_lifts',
     initials: 'OM',
     avatarColor: '#C9FF75',
-    avatar: require('../assets/avatars/omar.jpg'),
     points: {
       weekly: 580,
       monthly: 1200,
@@ -104,7 +98,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'sara_moves',
     initials: 'SA',
     avatarColor: '#A58AF7',
-    avatar: require('../assets/avatars/sara.jpg'),
     points: {
       weekly: 270,
       monthly: 540,
@@ -123,7 +116,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'youssef_a',
     initials: 'YA',
     avatarColor: '#C5B7F9',
-    avatar: require('../assets/avatars/youssef.jpg'),
     points: {
       weekly: 405,
       monthly: 790,
@@ -142,7 +134,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'mariam_t',
     initials: 'MT',
     avatarColor: '#B9A6FF',
-    avatar: require('../assets/avatars/mariam.jpg'),
     points: {
       weekly: 190,
       monthly: 430,
@@ -161,7 +152,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'nour_ibr',
     initials: 'NO',
     avatarColor: '#D4FF9F',
-    avatar: require('../assets/avatars/nour.jpg'),
     points: {
       weekly: 350,
       monthly: 720,
@@ -180,7 +170,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'hady_m',
     initials: 'HM',
     avatarColor: '#D4FF9F',
-    avatar: require('../assets/avatars/hady.jpg'),
     points: {
       weekly: 240,
       monthly: 480,
@@ -199,7 +188,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'maya_fit',
     initials: 'MA',
     avatarColor: '#A58AF7',
-    avatar: require('../assets/avatars/maya.jpg'),
     points: {
       weekly: 620,
       monthly: 1310,
@@ -218,7 +206,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'adam_moves',
     initials: 'AD',
     avatarColor: '#8B63F6',
-    avatar: require('../assets/avatars/adam.jpg'),
     points: {
       weekly: 390,
       monthly: 860,
@@ -237,7 +224,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'zara_lifts',
     initials: 'ZA',
     avatarColor: '#E3D9FF',
-    avatar: require('../assets/avatars/zara.jpg'),
     points: {
       weekly: 410,
       monthly: 690,
@@ -256,7 +242,6 @@ export const mockCommunityUsers: MockCommunityUser[] = [
     username: 'khalid_run',
     initials: 'KH',
     avatarColor: '#C9FF75',
-    avatar: require('../assets/avatars/khalid.jpg'),
     points: {
       weekly: 300,
       monthly: 610,

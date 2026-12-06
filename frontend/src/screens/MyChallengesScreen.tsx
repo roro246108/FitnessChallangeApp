@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -10,11 +10,13 @@ import {
   StyleSheet,
   Text,
   View,
+  type StyleProp,
+  type ViewStyle,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import BrandHeader from '../components/BrandHeader';
 import BottomNav from '../components/BottomNav';
-import { CHALLENGE_IMAGES } from '../data/challengeImages';
+import { getValidChallengeImageUrl } from '../data/challengeImages';
 import { useTheme } from '../theme/useTheme';
 import useMyChallengesViewModel, {
   type JoinedChallenge,
@@ -33,6 +35,38 @@ const FILTERS: MyChallengeFilter[] = [
   'Active',
   'Completed',
 ];
+
+function ChallengeImage({
+  imageUrl,
+  category,
+  style,
+  accessibilityLabel,
+}: {
+  imageUrl: string | null;
+  category: string;
+  style: StyleProp<ViewStyle>;
+  accessibilityLabel: string;
+}) {
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
+  const remoteImageUrl = getValidChallengeImageUrl(imageUrl);
+  const useRemoteImage = !!remoteImageUrl && remoteImageUrl !== failedImageUrl;
+
+  const icon = category === 'Steps' ? 'walk' : category === 'Cardio' ? 'heart' : category === 'Flexibility' ? 'body' : 'barbell';
+  return (
+    <View style={[style, { alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: '#35265B' }]} accessibilityLabel={accessibilityLabel}>
+      {useRemoteImage ? (
+        <Image
+          source={{ uri: remoteImageUrl }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+          onError={() => setFailedImageUrl(remoteImageUrl)}
+        />
+      ) : (
+        <Ionicons name={icon} size={25} color="#C5B7F9" />
+      )}
+    </View>
+  );
+}
 
 export default function MyChallengesScreen({
   onBack,
@@ -59,10 +93,10 @@ export default function MyChallengesScreen({
       ]}
     >
       <View style={styles.cardHeader}>
-        <Image
-          source={CHALLENGE_IMAGES[item.category]}
+        <ChallengeImage
+          imageUrl={item.imageUrl}
+          category={item.category}
           style={styles.challengeImage}
-          resizeMode="cover"
           accessibilityLabel={`${item.category} challenge`}
         />
 
@@ -159,6 +193,23 @@ export default function MyChallengesScreen({
         </Text>
 
         <View style={styles.footerActions}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Add ${item.title} to Google Calendar`}
+            disabled={vm.calendarStatuses[item.id] === 'pending'}
+            onPress={() => {
+              const status = vm.calendarStatuses[item.id];
+              if (status === 'synced') onOpenChallenge(item.id);
+              else if (status === 'failed' || status === 'pending') void vm.retryCalendarEvent(item.id);
+              else void vm.addCalendarEvent(item);
+            }}
+            style={[styles.detailsButton, styles.footerActionButton, { backgroundColor: 'transparent', borderColor: colors.primary, borderWidth: 1 }]}
+          >
+            <Ionicons name="calendar-outline" size={16} color={colors.primary} />
+            <Text style={[styles.detailsButtonText, { color: colors.primary }]}>
+              {vm.calendarStatuses[item.id] === 'synced' ? 'Edit calendar event' : vm.calendarStatuses[item.id] === 'pending' ? 'Syncing…' : vm.calendarStatuses[item.id] === 'failed' ? 'Retry calendar' : 'Add to calendar'}
+            </Text>
+          </Pressable>
           {!item.isCompleted && (
             <Pressable
               accessibilityRole="button"
@@ -310,6 +361,11 @@ export default function MyChallengesScreen({
             cardColor={cardColor}
           />
         </View>
+
+        {!!vm.error && <Pressable onPress={() => { void vm.refresh(); }} style={[styles.retryError, { borderColor: colors.primary }]}>
+          <Text style={[styles.errorText, { color: colors.text }]}>{vm.error}</Text>
+          <Text style={{ color: colors.primary, fontWeight: '800', marginTop: 6 }}>Tap to retry</Text>
+        </Pressable>}
 
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           Your journey
@@ -624,4 +680,6 @@ const styles = StyleSheet.create({
     marginTop: 22,
   },
   discoverText: { color: '#171326', fontWeight: '900', fontSize: 13 },
+  retryError: { borderWidth: 1, borderRadius: 14, padding: 13, marginBottom: 16 },
+  errorText: { fontSize: 12, fontWeight: '600' },
 });

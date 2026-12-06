@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, Animated, Pressable, StyleSheet, StatusBar, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/useTheme';
@@ -13,9 +13,10 @@ import ConfirmSheet from '../components/ConfirmSheet';
 import MyProgressCard from '../components/MyProgressCard';
 import CommunityTab from '../components/CommunityTab';
 import FadeInUp from '../components/FadeInUp';
+import ChallengeMap from '../components/ChallengeMap';
 import { RulesCard, WhyJoin } from '../components/RulesCard';
-import { CHALLENGE_IMAGES } from '../data/challengeImages';
 import { CHALLENGE_TABS, useChallengeViewModel } from '../viewmodels/useChallengeViewModel';
+import CalendarEventEditor, { type CalendarEditorValues } from '../components/CalendarEventEditor';
 
 interface Props {
   challengeId: string;
@@ -33,29 +34,30 @@ export default function ChallengeDetailsScreen({
   onSubmitProof,
 }: Props) {
   const { colors } = useTheme();
-  const {
-    challenge: c,
-    challengeLoading,
-    challengeError,
-    loadChallenge,
-    joined,
-    toggleJoin,
-    tab,
-    setTab,
-    days,
-    toggleDay,
-  } = useChallengeViewModel(challengeId);
+  const { challenge: c, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, loading: challengeLoading, busy, error: challengeError, message, refresh: loadChallenge, currentLocation, requestCurrentLocation, locationLoading, locationError, calendarRecord, calendarBusy, calendarError, saveCalendarEvent, deleteCalendarEvent, retryCalendarEvent } =
+    useChallengeViewModel(challengeId);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
-  const [saved, setSaved] = useState(false); // shared by the hero heart and the Save button
+  const [calendarEditorVisible, setCalendarEditorVisible] = useState(false);
 
-  const scrollY = useRef(new Animated.Value(0)).current;
+  const [scrollY] = useState(() => new Animated.Value(0));
   const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
     useNativeDriver: NATIVE,
   });
 
-  const joinScale = useRef(new Animated.Value(1)).current;
+  const [joinScale] = useState(() => new Animated.Value(1));
   const pressTo = (v: number) =>
     Animated.spring(joinScale, { toValue: v, useNativeDriver: NATIVE, speed: 40 }).start();
+
+  const calendarInitial = useMemo<CalendarEditorValues>(() => {
+    const existing = calendarRecord?.event;
+    const start = existing?.startDateTime;
+    const end = existing?.endDateTime;
+    const date = start?.slice(0, 10) ?? c.startDate ?? new Date().toISOString().slice(0, 10);
+    const time = start?.slice(11, 16) ?? '09:00';
+    const challengeSpan = c.startDate && c.endDate ? Math.round((Date.parse(`${c.endDate}T00:00:00Z`) - Date.parse(`${c.startDate}T00:00:00Z`)) / 60000) + 24 * 60 : 60;
+    const duration = start && end ? Math.max(1, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000)) : challengeSpan;
+    return { title: existing?.title ?? `${c.title} challenge`, description: existing?.description ?? `${c.description}\nChallenge dates: ${c.startDate ?? 'Not set'} to ${c.endDate ?? 'Not set'}`, date, startTime: time, durationMinutes: duration };
+  }, [calendarRecord, c]);
 
   if (challengeLoading || !c) {
     return (
@@ -86,12 +88,16 @@ export default function ChallengeDetailsScreen({
   }
 
   const onJoinPress = () => {
+    if (!ready || busy) return;
+    if (isCompleted) return;
     if (joined) setConfirmWithdraw(true);
-    else toggleJoin();
+    else void toggleJoin();
   };
+  const challengeLocation = c.location && Number.isFinite(c.location.latitude) && Number.isFinite(c.location.longitude)
+    && Math.abs(c.location.latitude) <= 90 && Math.abs(c.location.longitude) <= 180 ? c.location : undefined;
+  const invalidChallengeLocation = !!c.location && !challengeLocation;
 
   const category = c.category;
-
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <StatusBar barStyle="light-content" />
@@ -105,14 +111,14 @@ export default function ChallengeDetailsScreen({
           onBack={onBack}
           scrollY={scrollY}
           category={category}
-          image={CHALLENGE_IMAGES[category as keyof typeof CHALLENGE_IMAGES] ?? CHALLENGE_IMAGES.Steps}
+          imageUrl={c.imageUrl}
           title={c.title}
           description={c.description}
           durationDays={c.durationDays}
           level={String(c.level)}
           participants={c.participants}
           liked={saved}
-          onToggleLike={() => setSaved((v) => !v)}
+          onToggleLike={() => { void toggleSaved(); }}
         />
 
         <View style={[styles.sheet, { backgroundColor: colors.background }]}>
@@ -123,6 +129,7 @@ export default function ChallengeDetailsScreen({
                   onPress={onJoinPress}
                   onPressIn={() => pressTo(0.97)}
                   onPressOut={() => pressTo(1)}
+                  disabled={!ready || busy || isCompleted}
                   style={[
                     styles.cta,
                     joined
@@ -131,14 +138,15 @@ export default function ChallengeDetailsScreen({
                   ]}
                 >
                   <Text style={[styles.ctaText, { color: joined ? colors.primary : '#171326' }]}>
-                    {joined ? 'Withdraw' : 'Join Challenge'}
+                    {isCompleted ? 'Completed' : joined ? 'Withdraw' : 'Join Challenge'}
                   </Text>
                   {!joined && <Ionicons name="arrow-forward" size={20} color="#171326" />}
                 </Pressable>
               </Animated.View>
 
               <Pressable
-                onPress={() => setSaved((v) => !v)}
+                onPress={() => { void toggleSaved(); }}
+                disabled={!ready || busy}
                 style={[styles.saveBtn, { borderColor: colors.primary }]}
               >
                 <Ionicons
@@ -152,13 +160,13 @@ export default function ChallengeDetailsScreen({
               </Pressable>
             </View>
 
-            {joined && (
+            {joined && !isCompleted && (
               <Pressable
-                onPress={() => onSubmitProof(challengeId, c.title)}
+                  onPress={() => onSubmitProof(resolvedChallengeId, c.title)}
                 style={[styles.proofBtn, { borderColor: colors.primary }]}
               >
                 <Ionicons name="camera-outline" size={20} color={colors.primary} />
-                <Text style={[styles.proofText, { color: colors.primary }]}>Submit today's proof</Text>
+                <Text style={[styles.proofText, { color: colors.primary }]}>Submit today&apos;s proof</Text>
               </Pressable>
             )}
           </FadeInUp>
@@ -172,6 +180,25 @@ export default function ChallengeDetailsScreen({
                 done={days}
                 onToggle={toggleDay}
               />
+            </FadeInUp>
+          )}
+
+          {joined && (
+            <FadeInUp>
+              <Pressable
+                accessibilityRole="button"
+                disabled={!c.startDate || !c.endDate || calendarBusy}
+                onPress={() => setCalendarEditorVisible(true)}
+                style={[styles.proofBtn, { borderColor: colors.primary, opacity: !c.startDate || !c.endDate ? 0.5 : 1 }]}
+              >
+                <Ionicons name="calendar-outline" size={20} color={colors.primary} />
+                <Text style={[styles.proofText, { color: colors.primary }]}>
+                  {calendarBusy ? 'Syncing calendar…' : calendarRecord?.status === 'synced' ? 'Edit calendar event' : calendarRecord?.status === 'failed' || calendarRecord?.status === 'pending' ? 'Edit calendar event' : 'Add to Google Calendar'}
+                </Text>
+              </Pressable>
+              {!!calendarRecord && calendarRecord.status !== 'deleted' && <Text style={[styles.feedback, { color: colors.muted }]}>Calendar status: {calendarRecord.status}</Text>}
+              {!!calendarRecord && (calendarRecord.status === 'failed' || calendarRecord.status === 'pending') && <Pressable disabled={calendarBusy} onPress={() => void retryCalendarEvent()}><Text style={[styles.feedback, { color: colors.primary }]}>Retry calendar sync</Text></Pressable>}
+              {!!calendarError && <Text accessibilityRole="alert" style={[styles.feedback, { color: '#D94A4A' }]}>{calendarError}</Text>}
             </FadeInUp>
           )}
 
@@ -200,7 +227,22 @@ export default function ChallengeDetailsScreen({
                 <WhyJoin />
               </>
             )}
-            {tab === 'Details' && c.details.map((d) => <InfoRow key={d.title} {...d} />)}
+            {tab === 'Details' && <>
+              {c.details.map((d) => <InfoRow key={d.title} {...d} />)}
+              <View style={[styles.locationCard, { borderColor: colors.track, backgroundColor: colors.card }]}>
+                <Text style={[styles.locationTitle, { color: colors.text }]}>Challenge location</Text>
+                {challengeLocation ? <Text style={[styles.locationCaption, { color: colors.muted }]}>{challengeLocation.label ?? 'Challenge venue'}</Text> : <Text style={[styles.locationCaption, { color: colors.muted }]}>{invalidChallengeLocation ? 'The challenge has invalid coordinates. The map marker is hidden.' : 'No venue coordinates are available for this challenge yet.'}</Text>}
+                <ChallengeMap
+                  challengeTitle={c.title}
+                  challengeLocation={challengeLocation}
+                  userLocation={currentLocation}
+                />
+                <Pressable onPress={() => { void requestCurrentLocation(); }} disabled={locationLoading} style={[styles.locationButton, { backgroundColor: colors.primary }]}>
+                  {locationLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.locationButtonText}>{currentLocation ? 'Refresh my location' : 'Show my location'}</Text>}
+                </Pressable>
+                {!!locationError && <Text style={[styles.locationCaption, { color: '#D94A4A' }]}>{locationError}</Text>}
+              </View>
+            </>}
             {tab === 'Rewards' && c.rewards.map((r) => <InfoRow key={r.title} {...r} />)}
             {tab === 'Community' && <CommunityTab challengeTitle={c.title} />}
           </View>
@@ -213,15 +255,29 @@ export default function ChallengeDetailsScreen({
         onNavigate={onNavigate}
       />
 
+      {calendarEditorVisible ? <CalendarEventEditor
+        visible
+        colors={colors}
+        initial={calendarInitial}
+        maxDurationMinutes={366 * 24 * 60}
+        saving={calendarBusy}
+        status={calendarError || (calendarRecord ? `Current status: ${calendarRecord.status}` : undefined)}
+        onClose={() => setCalendarEditorVisible(false)}
+        onSave={(values) => { void saveCalendarEvent(values).then((saved) => { if (saved) setCalendarEditorVisible(false); }); }}
+        onDelete={calendarRecord && calendarRecord.status !== 'deleted' ? () => { void deleteCalendarEvent().then((deleted) => { if (deleted) setCalendarEditorVisible(false); }); } : undefined}
+      /> : null}
+
+      {!!challengeError && <Pressable disabled={busy} onPress={() => { void loadChallenge(); }} accessibilityRole="button"><Text style={[styles.feedback, { color: '#D94A4A' }]}>{challengeError}  Tap to retry.</Text></Pressable>}
+      {!!message && <Text style={[styles.feedback, { color: colors.primary }]}>{message}</Text>}
       <ConfirmSheet
         visible={confirmWithdraw}
         title="Withdraw from this challenge?"
-        message="Your progress in this challenge will be lost and you'll need to join again to continue."
+        message="You can rejoin later. Your saved challenge progress will remain."
         confirmLabel="Yes, withdraw"
         onCancel={() => setConfirmWithdraw(false)}
         onConfirm={() => {
           setConfirmWithdraw(false);
-          toggleJoin();
+          void toggleJoin();
         }}
       />
     </View>
@@ -274,6 +330,12 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   proofText: { fontSize: 15, fontWeight: '800' },
+  feedback: { paddingHorizontal: 18, paddingVertical: 8, fontWeight: '700' },
+  locationCard: { borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 18 },
+  locationTitle: { fontSize: 16, fontWeight: '800' },
+  locationCaption: { fontSize: 12, marginTop: 7 },
+  locationButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, marginTop: 12 },
+  locationButtonText: { color: '#fff', fontWeight: '800' },
   block: { marginTop: 18 },
   statsRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   tabContent: { marginTop: 16 },

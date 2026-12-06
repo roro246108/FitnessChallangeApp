@@ -1,0 +1,6 @@
+# Google's OAuth redirect to calendar-integration cannot carry a Supabase JWT,
+# so platform JWT verification is off for this function. The function verifies
+# the caller's Supabase access token itself for every app (POST) request, and
+# authenticates the GET OAuth callback with a one-time, hashed, expiring state.
+[functions.calendar-integration]
+verify_jwt = false

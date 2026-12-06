@@ -1,10 +1,16 @@
 
-import type { ImageSourcePropType } from 'react-native';
-import type { ChallengeCategory } from '../models/ActivityModel';
+export function getValidChallengeImageUrl(
+  imageUrl: string | null | undefined,
+): string | null {
+  const candidate = imageUrl?.trim();
+  if (!candidate) return null;
 
-export const CHALLENGE_IMAGES: Record<ChallengeCategory, ImageSourcePropType> = {
-  Steps: require('../assets/photos/steps.jpg'),
-  Cardio: require('../assets/photos/Cardio.jpg'),
-  Strength: require('../assets/photos/Strength.jpg'),
-  Flexibility: require('../assets/photos/flexibility.jpg'),
-};
+  try {
+    const parsed = new URL(candidate);
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname
+      ? candidate
+      : null;
+  } catch {
+    return null;
+  }
+}

@@ -9,7 +9,10 @@ export interface InfoItem {
 }
 
 export interface Challenge {
+  startDate?: string | null;
+  endDate?: string | null;
   category: string;
+  imageUrl?: string | null;
   title: string;
   durationDays: number;
   level: string;
@@ -22,4 +25,5 @@ export interface Challenge {
   rules: string[];
   details: InfoItem[];
   rewards: InfoItem[];
+  location?: { latitude: number; longitude: number; label?: string };
 }

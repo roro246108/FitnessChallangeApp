@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MOCK_POSTS, type Comment, type CommunityPost, type Reaction } from '../data/mockCommunity';
-import type { EvidenceRecord } from './useEvidenceHistory';
+import { evidenceRepository } from '../repositories/evidenceRepository';
+import { imageRepository } from '../repositories/imageRepository';
 
-const EVIDENCE_KEY = 'fitness.evidence.v1';
 const INTERACTIONS_KEY = 'fitness.community.v1';
 
 type Interactions = Record<string, { myReaction: Reaction | null; comments: Comment[] }>;
@@ -18,13 +18,13 @@ export default function useCommunityViewModel(challengeTitle: string) {
   const [own, setOwn] = useState<CommunityPost[]>([]);
   const [interactions, setInteractions] = useState<Interactions>({});
   const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState('');
 
   // load your shared proofs for this challenge + saved reactions/comments
   useEffect(() => {
     (async () => {
       try {
-        const rawEvidence = await AsyncStorage.getItem(EVIDENCE_KEY);
-        const records: EvidenceRecord[] = rawEvidence ? JSON.parse(rawEvidence) : [];
+        const records = await evidenceRepository.getAll();
         const mine: CommunityPost[] = records
           .filter((r) => r.challenge === challengeTitle && r.visibility === 'community')
           .map((r) => ({
@@ -49,8 +49,9 @@ export default function useCommunityViewModel(challengeTitle: string) {
 
         const rawInteractions = await AsyncStorage.getItem(INTERACTIONS_KEY);
         if (rawInteractions) setInteractions(JSON.parse(rawInteractions) as Interactions);
-      } catch {
-        // storage is optional
+      } catch (error) {
+        console.warn('Community evidence could not be loaded:', error);
+        setError('Shared evidence could not be loaded. Reopen this tab to retry.');
       } finally {
         setLoaded(true);
       }
@@ -64,7 +65,12 @@ export default function useCommunityViewModel(challengeTitle: string) {
 
   const posts: PostView[] = useMemo(
     () =>
-      [...own, ...MOCK_POSTS].map((p) => {
+      [...own, ...MOCK_POSTS.map((post) => ({
+        ...post,
+        uri: post.photoPath
+          ? imageRepository.getPublicWorkoutPhotoUrl(post.photoPath) ?? undefined
+          : undefined,
+      }))].map((p) => {
         const i = interactions[p.id];
         return {
           ...p,
@@ -92,5 +98,5 @@ export default function useCommunityViewModel(challengeTitle: string) {
     });
   }, []);
 
-  return { posts, react, addComment };
+  return { posts, react, addComment, error };
 }

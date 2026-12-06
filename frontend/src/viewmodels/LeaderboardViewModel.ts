@@ -1,3 +1,6 @@
+Here's the full file:
+
+```typescript
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ImageSourcePropType } from 'react-native';
 
@@ -61,6 +64,7 @@ export interface LeaderboardViewModelOptions {
   currentUserName?: string;
   currentUserUsername?: string;
   currentUserInitials?: string;
+  currentUserAvatarUrl?: string | null;
   friends?: LeaderboardFriendProfile[];
 }
 
@@ -529,3 +533,4 @@ export default function useLeaderboardViewModel(
 export type LeaderboardViewModel = ReturnType<
   typeof useLeaderboardViewModel
 >;
+```

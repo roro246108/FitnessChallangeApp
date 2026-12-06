@@ -8,16 +8,24 @@ import {
 } from '../models/WorkoutModel';
 import type { Workout, WorkoutDraft } from '../models/WorkoutModel';
 import { workoutRepository } from '../repositories/workoutRepository';
+import { calendarRepository } from '../repositories/calendarRepository';
+import { getDeviceTimeZone } from '../models/CalendarEventModel';
+import { imageRepository } from '../repositories/imageRepository';
 
 type WorkoutType = (typeof WORKOUT_TYPES)[number]['id'];
 type EffortLevel = (typeof EFFORT_LEVELS)[number]['id'];
 
 export default function useRecordWorkoutViewModel() {
+  const [workoutImageUrls] = useState(() => imageRepository.getWorkoutImageUrls());
   const [workoutType, setWorkoutType] =
     useState<WorkoutType>('Running');
 
   const [duration, setDuration] = useState<number>(45);
   const [date, setDate] = useState<string>(getTodayDate());
+  const [startTime, setStartTime] = useState<string>(() => {
+    const now = new Date();
+    return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  });
   const [notes, setNotes] = useState<string>('');
   const [effort, setEffort] =
     useState<EffortLevel>('Moderate');
@@ -27,18 +35,32 @@ export default function useRecordWorkoutViewModel() {
   const [error, setError] = useState<string>('');
   const [loadError, setLoadError] = useState<string>('');
   const [message, setMessage] = useState<string>('');
+  const [calendarFeedback, setCalendarFeedback] = useState<string>('');
+  const [calendarStatuses, setCalendarStatuses] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const savingRef = useRef(false);
+  const deletingRef = useRef(false);
+
+  const logFailure = (operation: string, cause: unknown): void => {
+    if (__DEV__) {
+      // Repository errors are already sanitized; avoid logging auth/session data.
+      console.error(`[RecordWorkout] ${operation} failed`, cause instanceof Error ? cause.message : 'Unexpected error');
+    }
+  };
 
   const loadWorkouts = useCallback(async (): Promise<void> => {
     setIsLoading(true);
     try {
       const savedWorkouts = await workoutRepository.fetchWorkouts();
       setWorkouts(savedWorkouts);
+      const syncResults = await Promise.allSettled(savedWorkouts.map((workout) => calendarRepository.getWorkoutSyncRecord(workout.id)));
+      setCalendarStatuses(Object.fromEntries(syncResults.flatMap((result, index) => result.status === 'fulfilled' && result.value ? [[savedWorkouts[index].id, result.value.status]] : [])));
       setLoadError('');
       setError('');
     } catch (loadError) {
+      logFailure('load', loadError);
       const message =
         loadError instanceof Error
           ? loadError.message
@@ -71,6 +93,7 @@ export default function useRecordWorkoutViewModel() {
   const clearFeedback = (): void => {
     setError('');
     setMessage('');
+    setCalendarFeedback('');
   };
 
   const updateWorkoutType = (value: WorkoutType): void => {
@@ -98,6 +121,8 @@ export default function useRecordWorkoutViewModel() {
     setWorkoutType('Running');
     setDuration(45);
     setDate(getTodayDate());
+    const now = new Date();
+    setStartTime(`${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`);
     setNotes('');
     setEffort('Moderate');
     setEditingId(null);
@@ -109,6 +134,7 @@ export default function useRecordWorkoutViewModel() {
     setWorkoutType(workout.type);
     setDuration(workout.duration);
     setDate(workout.date);
+    setStartTime(workout.startTime ?? '');
     setNotes(workout.notes);
     setEffort(workout.effort);
     setEditingId(workout.id);
@@ -117,7 +143,7 @@ export default function useRecordWorkoutViewModel() {
   };
 
   const saveWorkout = async (): Promise<boolean> => {
-    if (savingRef.current || isLoading) return false;
+    if (savingRef.current || deletingRef.current || isLoading) return false;
     const trimmedDate = date.trim();
 
     clearFeedback();
@@ -129,6 +155,11 @@ export default function useRecordWorkoutViewModel() {
 
     if (!EFFORT_LEVELS.some((item) => item.id === effort)) {
       setError('Select a valid effort level.');
+      return false;
+    }
+
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(startTime)) {
+      setError('Choose a valid workout start time.');
       return false;
     }
 
@@ -192,6 +223,7 @@ export default function useRecordWorkoutViewModel() {
       type: workoutType,
       duration,
       date: trimmedDate,
+      startTime,
       notes: notes.trim(),
       effort,
       calories,
@@ -204,15 +236,35 @@ export default function useRecordWorkoutViewModel() {
         ? await workoutRepository.updateWorkout(editingId, workout)
         : await workoutRepository.createWorkout(workout);
 
+      const wasEditing = Boolean(editingId);
       setWorkouts((current) => editingId
         ? current.map((item) => item.id === savedWorkout.id ? savedWorkout : item)
         : [savedWorkout, ...current]);
+      if (!wasEditing) {
+        setWorkoutType('Running');
+        setDuration(45);
+        setDate(getTodayDate());
+        setNotes('');
+        setEffort('Moderate');
+      }
       setEditingId(null);
       setLoadError('');
-      setMessage(editingId ? 'Workout updated successfully!' : 'Workout saved successfully!');
+      try {
+        await calendarRepository.syncWorkout(savedWorkout, { startTime, timeZone: getDeviceTimeZone() });
+        setCalendarStatuses((current) => ({ ...current, [savedWorkout.id]: 'synced' }));
+        setCalendarFeedback('Google Calendar event synced.');
+      } catch (syncError) {
+        try {
+          const record = await calendarRepository.getWorkoutSyncRecord(savedWorkout.id);
+          if (record) setCalendarStatuses((current) => ({ ...current, [savedWorkout.id]: record.status }));
+        } catch { /* Keep the visible save result even if sync status cannot be read. */ }
+        setCalendarFeedback(`Workout ${wasEditing ? 'updated' : 'saved'}, but Google Calendar sync failed: ${syncError instanceof Error ? syncError.message : 'Please retry from Calendar sync status.'}`);
+      }
+      setMessage(wasEditing ? 'Workout updated successfully!' : 'Workout saved successfully!');
       setError('');
       return true;
     } catch (saveError) {
+      logFailure(editingId ? 'update' : 'save', saveError);
       setError(
         saveError instanceof Error
           ? saveError.message
@@ -226,20 +278,55 @@ export default function useRecordWorkoutViewModel() {
   };
 
   const deleteWorkout = async (id: string): Promise<boolean> => {
+    if (savingRef.current || deletingRef.current) return false;
+    if (typeof id !== 'string' || !id.trim()) {
+      setError('This workout has an invalid ID. Refresh the list and try again.');
+      return false;
+    }
+    deletingRef.current = true;
+    setDeletingId(id);
+    clearFeedback();
     try {
       await workoutRepository.deleteWorkout(id);
       setWorkouts((current) => current.filter((item) => item.id !== id));
+      if (editingId === id) resetForm();
       setLoadError('');
       setMessage('Workout deleted successfully.');
       setError('');
+      try {
+        await calendarRepository.removeWorkoutEvent(id);
+        setCalendarFeedback('Google Calendar event deleted.');
+      } catch (syncError) {
+        setCalendarFeedback(`Workout deleted, but its Google Calendar event could not be deleted: ${syncError instanceof Error ? syncError.message : 'Please retry synchronization.'}`);
+      }
       return true;
     } catch (deleteError) {
+      logFailure('delete', deleteError);
       setError(
         deleteError instanceof Error
           ? deleteError.message
           : 'Unable to delete workout. Please try again.',
       );
       return false;
+    } finally {
+      deletingRef.current = false;
+      setDeletingId(null);
+    }
+  };
+
+  const retryCalendarSync = async (id: string): Promise<void> => {
+    if (calendarStatuses[id] === 'pending') return;
+    setCalendarStatuses((current) => ({ ...current, [id]: 'pending' }));
+    setCalendarFeedback('');
+    try {
+      const result = await calendarRepository.retrySync('workout', id);
+      const record = await calendarRepository.getWorkoutSyncRecord(id);
+      setCalendarStatuses((current) => ({ ...current, [id]: record?.status ?? result.status ?? 'unknown' }));
+      setCalendarFeedback(record?.status === 'synced' ? 'Workout event synced.' : 'No pending workout event needed retry.');
+    } catch (cause) {
+      try { const record = await calendarRepository.getWorkoutSyncRecord(id); if (record) setCalendarStatuses((current) => ({ ...current, [id]: record.status })); }
+      catch { setCalendarStatuses((current) => ({ ...current, [id]: 'failed' })); }
+      setCalendarFeedback(cause instanceof Error ? cause.message : 'Workout event sync could not be retried.');
     }
   };
 
@@ -255,6 +342,8 @@ export default function useRecordWorkoutViewModel() {
 
     date,
     setDate: updateDate,
+    startTime,
+    setStartTime: (value: string) => { setStartTime(value); clearFeedback(); },
 
     notes,
     setNotes: updateNotes,
@@ -265,8 +354,10 @@ export default function useRecordWorkoutViewModel() {
     calories,
 
     workouts,
+    workoutImageUrls,
     isLoading,
     isSaving,
+    deletingId,
     loadWorkouts,
     editingId,
     editWorkout,
@@ -278,6 +369,9 @@ export default function useRecordWorkoutViewModel() {
     error,
     loadError,
     message,
+    calendarFeedback,
+    calendarStatuses,
+    retryCalendarSync,
 
     clearMessage: (): void => setMessage(''),
   };
