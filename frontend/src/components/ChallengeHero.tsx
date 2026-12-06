@@ -25,8 +25,8 @@ const THEMES: Record<string, { colors: [string, string]; icon: IoniconName }> = 
   Flexibility: { colors: ['#F5A524', '#C2410C'], icon: 'body' },
 };
 
-const compact = (n: number) =>
-  n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}K` : String(n);
+const compact = (n: number | null) =>
+  n === null ? 'Total unavailable' : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}K` : String(n);
 
 interface Props {
   onBack: () => void;
@@ -37,7 +37,7 @@ interface Props {
   description: string;
   durationDays: number;
   level: string;
-  participants: number;
+  participants: number | null;
   liked: boolean;
   onToggleLike: () => void;
 }
@@ -213,7 +213,7 @@ export default function ChallengeHero({
           <View style={styles.sep} />
           <MetaItem icon="stats-chart" text={level} />
           <View style={styles.sep} />
-          <MetaItem icon="people-outline" text={`${compact(participants)} joined`} />
+          <MetaItem icon="people-outline" text={`${compact(participants)}${participants === null ? '' : ' joined'}`} />
         </View>
       </Animated.View>
     </View>

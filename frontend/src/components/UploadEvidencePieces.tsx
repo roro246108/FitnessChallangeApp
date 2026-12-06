@@ -1,11 +1,11 @@
-import React, { useEffect, useRef, ReactNode } from 'react';
+import React, { useEffect, useState, ReactNode } from 'react';
 import { View, Text, Animated, StyleProp, ViewStyle } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { EvidenceStatus } from '../models/evidence';
+import type { UserEvidenceStatus } from '../models/evidence';
 import { IoniconName } from '../models/icons';
 import type { Styles, Theme } from '../theme/uploadEvidenceStyles';
 
-const STEPS = ['Photo', 'Upload', 'Verified'] as const;
+const STEPS = ['Photo', 'Upload', 'Available'] as const;
 
 interface PulseProps {
   children: ReactNode;
@@ -14,7 +14,7 @@ interface PulseProps {
 }
 
 export function Pulse({ children, style, active = true }: PulseProps) {
-  const v = useRef(new Animated.Value(0)).current;
+  const [v] = useState(() => new Animated.Value(0));
   useEffect(() => {
     if (!active) return undefined;
     const loop = Animated.loop(
@@ -32,7 +32,7 @@ export function Pulse({ children, style, active = true }: PulseProps) {
 
 interface StepIndicatorProps {
   current: number;
-  status: EvidenceStatus | null;
+  status: UserEvidenceStatus | null;
   t: Theme;
   s: Styles;
 }

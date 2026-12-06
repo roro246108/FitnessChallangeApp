@@ -17,10 +17,11 @@ interface Props {
   elapsedDays: number;
   reward: string;
   done: number[];
+  canUpdate: boolean;
   onToggle: (day: number) => void;
 }
 
-export default function MyProgressCard({ durationDays, elapsedDays, reward, done, onToggle }: Props) {
+export default function MyProgressCard({ durationDays, elapsedDays, reward, done, canUpdate, onToggle }: Props) {
   const { colors } = useTheme();
   const total = Math.min(durationDays, 30);
   const today = Math.min(Math.max(elapsedDays, 1), total);
@@ -85,17 +86,18 @@ export default function MyProgressCard({ durationDays, elapsedDays, reward, done
           const isDone = done.includes(d);
           const isToday = d === today;
           const future = d > today;
+          const disabled = future || !canUpdate;
           return (
             <TouchableOpacity
               key={d}
-              disabled={future}
+              disabled={disabled}
               onPress={() => onToggle(d)}
               hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
               style={[
                 styles.dot,
                 { backgroundColor: isDone ? colors.primary : 'transparent', borderColor: isDone ? colors.primary : colors.track },
                 isToday && !isDone && { borderColor: colors.primary },
-                future && { opacity: 0.4 },
+                disabled && { opacity: 0.4 },
               ]}
             >
               {isDone ? (

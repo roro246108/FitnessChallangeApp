@@ -19,8 +19,7 @@ import ShareWithSection, { type Visibility } from '../components/ShareWithSectio
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme } from '../theme/useTheme';
 import { IoniconName } from '../models/icons';
-import { EvidenceStatus, Workout } from '../models/evidence';
-import StreakBanner from '../components/StreakBanner';
+import type { UserEvidenceStatus } from '../models/evidence';
 import EvidenceHistory from '../components/EvidenceHistory';
 import { Pulse, StepIndicator, TimelineRow } from '../components/UploadEvidencePieces';
 import { INK, STATUS_COLORS, makeStyles, makeTheme } from '../theme/uploadEvidenceStyles';
@@ -31,12 +30,6 @@ import {
   useUploadEvidenceViewModel,
 } from '../viewmodels/useUploadEvidenceViewModel';
 import useEvidenceHistory from '../viewmodels/useEvidenceHistory';
-
-const DEFAULT_WORKOUT: Workout = {
-  title: 'Full Body Workout',
-  duration: '30 min',
-  level: 'Intermediate',
-};
 
 interface Props {
   challengeId: string;
@@ -53,11 +46,9 @@ export default function UploadEvidenceScreen({
   const t = useMemo(() => makeTheme(colors, isDark), [colors, isDark]);
   const s = useMemo(() => makeStyles(t), [t]);
 
-  const workout: Workout = challengeTitle
-    ? { ...DEFAULT_WORKOUT, title: challengeTitle }
-    : DEFAULT_WORKOUT;
+  const evidenceTitle = challengeTitle?.trim() || 'Challenge evidence';
 
-  const vm = useUploadEvidenceViewModel(null);
+  const vm = useUploadEvidenceViewModel();
   const {
     images,
     selected,
@@ -77,7 +68,7 @@ export default function UploadEvidenceScreen({
   const challengeRecords = history.records.filter(
     (record) =>
       record.challengeId === challengeId ||
-      (!record.challengeId && record.challenge === workout.title),
+      (!record.challengeId && record.challenge === evidenceTitle),
   );
   const [visibility, setVisibility] = useState<Visibility>('community'); 
   // Metadata is committed by the upload ViewModel after the Storage upload succeeds.
@@ -136,17 +127,8 @@ export default function UploadEvidenceScreen({
         <Ionicons name="barbell-outline" size={24} color="#fff" />
       </LinearGradient>
       <View style={{ flex: 1 }}>
-        <Text style={s.workoutTitle}>{workout.title}</Text>
-        <View style={s.chipsRow}>
-          <View style={s.chip}>
-            <Ionicons name="time-outline" size={12} color={t.primary} />
-            <Text style={s.chipText}>{workout.duration}</Text>
-          </View>
-          <View style={s.chip}>
-            <Ionicons name="flash-outline" size={12} color={t.primary} />
-            <Text style={s.chipText}>{workout.level}</Text>
-          </View>
-        </View>
+        <Text style={s.workoutTitle}>{evidenceTitle}</Text>
+        <Text style={s.chipText}>Evidence for this challenge</Text>
       </View>
     </View>
   );
@@ -158,8 +140,8 @@ export default function UploadEvidenceScreen({
       <Pulse style={s.dropIcon}>
         <Ionicons name="camera-outline" size={32} color={t.primary} />
       </Pulse>
-      <Text style={s.dropTitle}>Add a photo of your workout</Text>
-      <Text style={s.dropSub}>JPG, PNG, or WebP, up to {MAX_MB}MB</Text>
+      <Text style={s.dropTitle}>Add workout evidence</Text>
+      <Text style={s.dropSub}>JPG, PNG, or WebP photos up to {MAX_MB}MB</Text>
       <TouchableOpacity style={{ marginTop: 18 }} onPress={openSheet}>
         <LinearGradient
           colors={[t.primary, t.primaryDark]}
@@ -211,12 +193,10 @@ export default function UploadEvidenceScreen({
 
   const renderForm = () => (
     <>
-      <StreakBanner streak={12} doneToday={false} />
-
       <View style={{ height: 16 }} />
       {renderWorkoutCard()}
 
-      <Text style={s.sectionTitle}>Workout photos</Text>
+      <Text style={s.sectionTitle}>Workout evidence</Text>
       {images.length === 0 ? renderDropzone() : renderPreview()}
 
       <View style={s.tipCard}>
@@ -241,13 +221,8 @@ export default function UploadEvidenceScreen({
             <ShareWithSection
         value={visibility}
         onChange={setVisibility}
-        challengeTitle={workout.title}
+        challengeTitle={evidenceTitle}
       />
-
-      <View style={s.pointsBadge}>
-        <Ionicons name="trophy-outline" size={16} color={INK} />
-        <Text style={s.pointsText}>+50 points when verified</Text>
-      </View>
 
       {!!error && (
         <View style={s.errorRow}>
@@ -288,29 +263,20 @@ export default function UploadEvidenceScreen({
   records={challengeRecords}
   onDelete={history.remove}
   onToggleVisibility={history.toggleVisibility}
+  loading={history.loading} loaded={history.loaded} error={history.error} onRefresh={() => { void history.reload(); }} onRefreshPreview={history.refreshPreview}
 />
-      {!!history.error && <TouchableOpacity onPress={() => { void history.reload(); }}><Text style={s.errorText}>{history.error} Tap to retry.</Text></TouchableOpacity>}
+      {!!vm.cleanupPending.length && <View style={s.errorRow}><Text style={s.errorText}>An uploaded media file needs cleanup.</Text>{vm.cleanupPending.map((path) => <TouchableOpacity key={path} onPress={() => { void vm.retryCleanup(path); }}><Text style={s.retryText}>Retry cleanup</Text></TouchableOpacity>)}</View>}
     </>
   );
 
-  const renderDone = (current: EvidenceStatus) => {
-    const metaByStatus: Record<
-      EvidenceStatus,
-      { icon: IoniconName; color: string; bg: string; title: string; sub: string }
-    > = {
-      pending: {
-        icon: 'checkmark',
-        color: t.primary,
-        bg: t.tint,
-        title: 'Evidence uploaded!',
-        sub: "We'll review it shortly.",
-      },
+  const renderDone = (current: Exclude<UserEvidenceStatus, 'pending'>) => {
+    const metaByStatus: Record<Exclude<UserEvidenceStatus, 'pending'>, { icon: IoniconName; color: string; bg: string; title: string; sub: string }> = {
       verified: {
         icon: 'ribbon-outline',
         color: STATUS_COLORS.verified,
         bg: t.verifiedBg,
-        title: 'Evidence verified!',
-        sub: 'Great job! Your points were added.',
+        title: 'Evidence approved!',
+        sub: 'Your photo is approved and available according to your visibility choice.',
       },
       rejected: {
         icon: 'close',
@@ -322,15 +288,9 @@ export default function UploadEvidenceScreen({
     };
     const meta = metaByStatus[current];
 
-    const reviewDone = current !== 'pending';
     const finalOk = current === 'verified';
     const finalBad = current === 'rejected';
-
-    const finalIcon: IoniconName = finalOk
-      ? 'checkmark-circle-outline'
-      : finalBad
-      ? 'close-circle-outline'
-      : 'ellipse-outline';
+    const finalIcon: IoniconName = finalOk ? 'checkmark-circle-outline' : 'close-circle-outline';
 
     return (
       <>
@@ -343,14 +303,13 @@ export default function UploadEvidenceScreen({
         </View>
 
         <View style={{ height: 8 }} />
-        <StreakBanner streak={12} doneToday />
                 <Text style={[s.successSub, { marginTop: 14 }]}>
           {visibility === 'community'
             ? 'Marked for community visibility 🏆'
             : 'Saved privately to your submissions log 🔒'}
         </Text>
 
-        <Text style={s.sectionTitle}>Verification status</Text>
+        <Text style={s.sectionTitle}>Availability</Text>
         <View style={s.tlCard}>
           <TimelineRow
             s={s}
@@ -362,27 +321,20 @@ export default function UploadEvidenceScreen({
           />
           <TimelineRow
             s={s}
-            icon={reviewDone ? 'eye-outline' : 'time-outline'}
-            color={reviewDone ? STATUS_COLORS.verified : STATUS_COLORS.pending}
-            bg={reviewDone ? t.verifiedBg : t.pendingBg}
-            pulse={!reviewDone}
-            title="Under review"
-            sub={reviewDone ? 'Review completed' : 'Usually within 24 hours'}
+            icon="eye-outline"
+            color={STATUS_COLORS.verified}
+            bg={t.verifiedBg}
+            title="Visibility applied"
+            sub={visibility === 'community' ? 'Available in this challenge’s community feed.' : 'Visible only to you and authorized administrators.'}
           />
           <TimelineRow
             s={s}
             last
             icon={finalIcon}
-            color={finalOk ? STATUS_COLORS.verified : finalBad ? STATUS_COLORS.rejected : t.sub}
-            bg={finalOk ? t.verifiedBg : finalBad ? t.rejectedBg : t.cardSoft}
-            title={finalBad ? 'Rejected' : 'Verified'}
-            sub={
-              finalOk
-                ? '+50 points added to your profile'
-                : finalBad
-                ? 'Reason: the photo was not clear enough.'
-                : 'Waiting for review'
-            }
+            color={finalOk ? STATUS_COLORS.verified : STATUS_COLORS.rejected}
+            bg={finalOk ? t.verifiedBg : t.rejectedBg}
+            title={finalBad ? 'Rejected' : 'Approved and available'}
+            sub={finalOk ? 'Your evidence has been approved and is available.' : 'This item is not shown in the community feed.'}
           />
         </View>
 
@@ -401,8 +353,8 @@ export default function UploadEvidenceScreen({
   records={challengeRecords}
   onDelete={history.remove}
   onToggleVisibility={history.toggleVisibility}
+  loading={history.loading} loaded={history.loaded} error={history.error} onRefresh={() => { void history.reload(); }} onRefreshPreview={history.refreshPreview}
 />
-        {!!history.error && <TouchableOpacity onPress={() => { void history.reload(); }}><Text style={s.errorText}>{history.error} Tap to retry.</Text></TouchableOpacity>}
 
       </>
     );
@@ -427,7 +379,7 @@ export default function UploadEvidenceScreen({
         <Pressable style={s.overlay} onPress={() => setSheet(false)} />
         <View style={s.sheet}>
           <View style={s.sheetHandle} />
-          <Text style={s.sheetTitle}>Add workout photo</Text>
+          <Text style={s.sheetTitle}>Add workout evidence</Text>
 
           <TouchableOpacity style={s.sheetRow} onPress={() => chooseSource(vm.takePhoto)}>
             <View style={s.sheetIcon}>

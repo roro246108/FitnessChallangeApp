@@ -43,6 +43,7 @@ import useHomeViewModel from './src/viewmodels/HomeViewModel';
 import type { AuthResult } from './src/viewmodels/AuthViewModel';
 
 import { ThemeProvider, useTheme } from './src/theme/useTheme';
+import './src/services/supabase/liveLocationService';
 
 const ADMIN_SCREENS = new Set([
   'Admin Dashboard',

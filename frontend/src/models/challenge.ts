@@ -16,7 +16,7 @@ export interface Challenge {
   title: string;
   durationDays: number;
   level: string;
-  participants: number;
+  participants: number | null;
   description: string;
   endsIn: { days: number; hours: number; minutes: number };
   elapsedDays: number;

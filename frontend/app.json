@@ -7,9 +7,12 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.movewell.fitnesschallenge"
     },
-    "android": {},
+    "android": {
+      "package": "com.movewell.fitnesschallenge"
+    },
     "web": {},
     "plugins": [
       "@react-native-community/datetimepicker",
