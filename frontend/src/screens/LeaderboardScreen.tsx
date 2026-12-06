@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
   ScrollView,
@@ -92,6 +92,13 @@ export default function LeaderboardScreen({
   const badgesOffset = useRef(0);
 
   const podiumOrder = [vm.podium[1], vm.podium[0], vm.podium[2]];
+  const { load } = vm;
+
+  // Loads fresh data from Supabase every time the page opens.
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const currentUser = vm.currentUser;
 
   const scrollToBadges = (): void => {
@@ -120,6 +127,11 @@ export default function LeaderboardScreen({
   };
 
   const handleEmptyAction = (): void => {
+    if (!vm.canRank) {
+      void vm.load();
+      return;
+    }
+
     if (vm.filter === '30-Day Challenge') {
       onNavigate?.('Challenges');
       return;
@@ -231,6 +243,53 @@ export default function LeaderboardScreen({
           })}
         </View>
 
+        {vm.status !== 'ready' ? (
+          <View
+            accessibilityLiveRegion="polite"
+            style={[
+              s.emptyCard,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.track,
+              },
+            ]}
+          >
+            <Text style={s.emptyIcon}>
+              {vm.status === 'loading' ? '⏳' : '⚠️'}
+            </Text>
+
+            <Text style={[s.emptyTitle, { color: colors.text }]}>
+              {vm.status === 'loading'
+                ? 'Loading your rankings and badges...'
+                : 'Your leaderboard could not be loaded'}
+            </Text>
+
+            {vm.status === 'error' ? (
+              <>
+                <Text style={[s.emptyMessage, { color: colors.muted }]}>
+                  {vm.loadError}
+                </Text>
+
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  onPress={() => void vm.load()}
+                  style={[s.emptyAction, { backgroundColor: colors.primary }]}
+                >
+                  <Text style={[s.emptyActionText, { color: colors.lime }]}>
+                    Try again
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+          </View>
+        ) : (
+        <>
+        {vm.rankingLoading ? (
+          <Text style={[s.mutedText, { color: colors.muted }]}>
+            Updating rankings...
+          </Text>
+        ) : null}
+
         {vm.emptyState ? (
           <View
             style={[
@@ -242,7 +301,7 @@ export default function LeaderboardScreen({
             ]}
           >
             <Text style={s.emptyIcon}>
-              {vm.filter === 'Friends' ? '👥' : '⚑'}
+              {!vm.canRank ? '🔒' : vm.filter === 'Friends' ? '👥' : '⚑'}
             </Text>
 
             <Text style={[s.emptyTitle, { color: colors.text }]}>
@@ -374,29 +433,32 @@ export default function LeaderboardScreen({
               </View>
             )}
 
-            {/* Rankings */}
-            <View style={s.sectionHeader}>
-              <Text style={[s.sectionTitle, { color: colors.text }]}>
-                Rankings
-              </Text>
+            {/* Rankings: places 4 and below, so hidden when the podium
+                shows everyone. */}
+            {vm.visibleRankings.length > 0 ? (
+              <View style={s.sectionHeader}>
+                <Text style={[s.sectionTitle, { color: colors.text }]}>
+                  Rankings
+                </Text>
 
-              {vm.hasMoreRankings ? (
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    vm.showAllRankings
-                      ? 'Show fewer rankings'
-                      : 'Show all rankings'
-                  }
-                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                  onPress={vm.toggleShowAllRankings}
-                >
-                  <Text style={s.seeAll}>
-                    {vm.showAllRankings ? 'Show less' : 'See all'}
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
+                {vm.hasMoreRankings ? (
+                  <TouchableOpacity
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      vm.showAllRankings
+                        ? 'Show fewer rankings'
+                        : 'Show all rankings'
+                    }
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    onPress={vm.toggleShowAllRankings}
+                  >
+                    <Text style={s.seeAll}>
+                      {vm.showAllRankings ? 'Show less' : 'See all'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
 
             {vm.visibleRankings.map((user) => (
               <View
@@ -564,6 +626,12 @@ export default function LeaderboardScreen({
             </View>
           </View>
 
+          {vm.achievements.length === 0 ? (
+            <Text style={[s.mutedText, { color: colors.muted }]}>
+              No badges are available right now.
+            </Text>
+          ) : null}
+
           <View style={s.badgesGrid}>
           {vm.visibleAchievements.map((achievement) => {
             const isSelected =
@@ -576,7 +644,7 @@ export default function LeaderboardScreen({
                 accessibilityLabel={`${achievement.title}: ${
                   achievement.unlocked
                     ? 'earned'
-                    : `${achievement.progress}% complete`
+                    : achievement.progressLabel
                 }`}
                 accessibilityState={{ selected: isSelected }}
                 activeOpacity={0.8}
@@ -610,9 +678,7 @@ export default function LeaderboardScreen({
                   {achievement.title}
                 </Text>
                 <Text style={[s.badgeStatus, { color: colors.primary }]}>
-                  {achievement.unlocked
-                    ? 'Earned'
-                    : `${achievement.progress}%`}
+                  {achievement.statusLabel}
                 </Text>
 
                 {!achievement.unlocked && (
@@ -680,9 +746,8 @@ export default function LeaderboardScreen({
             </View>
 
             <Text style={[s.achievementDetailStatus, { color: colors.primary }]}>
-              {vm.selectedAchievement.unlocked
-                ? 'Unlocked'
-                : `${vm.selectedAchievement.progress}% complete`}
+              {vm.selectedAchievement.progressLabel} ·{' '}
+              {vm.selectedAchievement.points.toLocaleString()} pts
             </Text>
           </View>
         )}
@@ -731,6 +796,12 @@ export default function LeaderboardScreen({
           </View>
         ) : null}
 
+        {vm.rewards.length === 0 ? (
+          <Text style={[s.mutedText, { color: colors.muted }]}>
+            No rewards are available right now.
+          </Text>
+        ) : null}
+
         {vm.rewards.map((reward) => (
           <View
             key={reward.id}
@@ -751,21 +822,28 @@ export default function LeaderboardScreen({
               </Text>
               <Text style={[s.rewardCost, { color: colors.muted }]}>
                 {reward.cost.toLocaleString()} pts
+                {reward.stock !== null ? ` · ${reward.stock.toLocaleString()} left` : ''}
               </Text>
             </View>
 
             <TouchableOpacity
               accessibilityRole="button"
               accessibilityLabel={
-                reward.redeemed
+                !vm.canRedeem
+                  ? `${reward.title}, redeeming is not available yet`
+                  : reward.redeemed
                   ? `${reward.title} already redeemed`
-                  : reward.canRedeem
+                  : reward.outOfStock
+                    ? `${reward.title} is out of stock`
+                    : reward.canRedeem
                     ? `Redeem ${reward.title}`
                     : `${reward.title} needs ${reward.pointsNeeded} more points`
               }
-              accessibilityState={{ disabled: reward.redeemed }}
-              disabled={reward.redeemed}
-              onPress={() => vm.redeemReward(reward.id)}
+              accessibilityState={{
+                disabled: !vm.canRedeem || reward.redeemed || vm.isRedeeming,
+              }}
+              disabled={!vm.canRedeem || reward.redeemed || vm.isRedeeming}
+              onPress={() => void vm.redeemReward(reward.id)}
               style={[
                 s.redeemButton,
                 {
@@ -789,15 +867,21 @@ export default function LeaderboardScreen({
                   },
                 ]}
               >
-                {reward.redeemed
+                {!vm.canRedeem
+                  ? 'Not available yet'
+                  : reward.redeemed
                   ? 'Redeemed ✓'
-                  : reward.canRedeem
+                  : reward.outOfStock
+                    ? 'Out of stock'
+                    : reward.canRedeem
                     ? 'Redeem'
                     : `${reward.pointsNeeded.toLocaleString()} to go`}
               </Text>
             </TouchableOpacity>
           </View>
         ))}
+        </>
+        )}
       </ScrollView>
 
       {/* Bottom navigation */}

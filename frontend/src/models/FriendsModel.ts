@@ -1,5 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 
+import { formatDistance, formatWholeNumber } from './ActivityTrackingModel';
+
 interface Person {
   id: string;
   name: string;
@@ -47,11 +49,29 @@ export const privateChallengeTypes: PrivateChallengeType[] = [
   'Duration',
 ];
 
-// Nothing in the app records steps or distance yet.
-export const challengeTypesComingSoon: PrivateChallengeType[] = [
-  'Steps',
-  'Distance',
-];
+export type AppPlatform = 'ios' | 'android' | 'web' | string;
+
+// Types that cannot be created here, with the reason shown on the button.
+// Steps come from the iPhone step counter (Expo Go on Android cannot read
+// steps); Distance comes from GPS tracking in the phone app.
+export function getUnavailableChallengeTypes(
+  platform: AppPlatform,
+): Partial<Record<PrivateChallengeType, string>> {
+  if (platform === 'ios') {
+    return {};
+  }
+
+  if (platform === 'android') {
+    return { Steps: 'Coming soon on Android' };
+  }
+
+  return { Steps: 'Phone app only', Distance: 'Phone app only' };
+}
+
+// Steps and Distance results come from the phone, not from workouts.
+export function isTrackedType(type: PrivateChallengeType): boolean {
+  return type === 'Steps' || type === 'Distance';
+}
 
 export const challengeDurationOptions = [7, 14, 30] as const;
 
@@ -62,9 +82,12 @@ export const MAX_CHALLENGE_NAME = 60;
 export interface ChallengeMember extends Omit<Person, 'username'> {
   isMe: boolean;
   status: 'invited' | 'accepted' | 'declined';
-  // Minutes or days in a row. Null while the result is not visible.
+  // Minutes, days in a row, steps or metres. Null while the result is not
+  // visible, or for Steps and Distance while the member has no saved data.
   result: number | null;
   rank: number | null;
+  // Steps and Distance only: when the member last saved data.
+  lastSynced: string | null;
 }
 
 export interface PrivateChallenge {
@@ -197,15 +220,39 @@ export function getMostActiveFriend(friends: Friend[]): Friend | null {
   return best ?? null;
 }
 
-// The right side of a ranking row, for example "45 min" or "Invited".
+export interface MemberLabelOptions {
+  // True while I have not accepted, so nobody's result is shown to me.
+  resultsHidden?: boolean;
+  // True when this phone cannot count steps (Android, web).
+  stepsUnavailableHere?: boolean;
+}
+
+// The right side of a ranking row, for example "45 min", "12,431 steps",
+// "8.40 km" or "Invited".
 export function getMemberLabel(
   type: PrivateChallengeType,
   member: ChallengeMember,
+  options: MemberLabelOptions = {},
 ): string {
   if (member.status === 'invited') return 'Invited';
   if (member.status === 'declined') return 'Declined';
-  if (member.result === null) return 'Joined';
+
+  if (member.result === null) {
+    if (options.resultsHidden || !isTrackedType(type)) return 'Joined';
+    if (type === 'Steps' && member.isMe && options.stepsUnavailableHere) {
+      return 'Steps not available here';
+    }
+
+    return 'No data yet';
+  }
+
   if (type === 'Duration') return `${member.result} min`;
+  if (type === 'Steps') {
+    return `${formatWholeNumber(member.result)} ${
+      member.result === 1 ? 'step' : 'steps'
+    }`;
+  }
+  if (type === 'Distance') return formatDistance(member.result);
 
   return `${member.result} ${member.result === 1 ? 'day' : 'days'} in a row`;
 }
