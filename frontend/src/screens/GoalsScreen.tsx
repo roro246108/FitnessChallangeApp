@@ -24,8 +24,9 @@ import ConfirmSheet from '../components/ConfirmSheet';
 import CelebrationModal from '../components/CelebrationModal';
 import GoalItem from '../components/GoalItem';
 import NewGoalModal from '../components/NewGoalModal';
+import CalendarEventEditor, { type CalendarEditorValues } from '../components/CalendarEventEditor';
 
-import { INK, CATEGORY_IMAGE } from '../data/goalMeta';
+import { INK } from '../data/goalMeta';
 
 import useMyGoalsViewModel, {
   GOAL_FILTERS,
@@ -43,10 +44,24 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const vm = useMyGoalsViewModel();
+  const [stepsImageFailed, setStepsImageFailed] = useState(false);
 
   const [pendingDelete, setPendingDelete] = useState<Goal | null>(null);
+  const [reminderGoal, setReminderGoal] = useState<Goal | null>(null);
 
   const { data } = vm;
+
+  const reminderInitial = useMemo<CalendarEditorValues>(() => {
+    if (!reminderGoal) return { title: '', description: '', date: '', startTime: '09:00', durationMinutes: 30 };
+    const record = vm.calendarRecords[reminderGoal.id];
+    const event = record?.status !== 'deleted' ? record?.event : null;
+    const start = event?.startDateTime;
+    const end = event?.endDateTime;
+    const durationMinutes = start && end ? Math.max(1, Math.round((Date.parse(end) - Date.parse(start)) / 60000)) : 30;
+    const current = new Date();
+    const today = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, '0')}-${String(current.getDate()).padStart(2, '0')}`;
+    return { title: event?.title ?? `${reminderGoal.title} reminder`, description: event?.description ?? `${reminderGoal.category} goal · target ${reminderGoal.target} ${reminderGoal.unit}`, date: start?.slice(0, 10) ?? reminderGoal.endDate ?? today, startTime: start?.slice(11, 16) ?? '09:00', durationMinutes };
+  }, [reminderGoal, vm.calendarRecords]);
 
   const maxBar = Math.max(...data.chart.values, data.chart.goalLine);
   const CHART_H = 120;
@@ -165,12 +180,19 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
           </View>
 
           {/* Realistic running shoe image */}
-          <Image
-            source={{ uri: CATEGORY_IMAGE.Steps }}
-            style={styles.stepsHeroImage}
-            resizeMode="cover"
-            accessibilityLabel="Running shoes"
-          />
+          {vm.goalImageUrls.Steps && !stepsImageFailed ? (
+            <Image
+              source={{ uri: vm.goalImageUrls.Steps }}
+              style={styles.stepsHeroImage}
+              resizeMode="cover"
+              accessibilityLabel="Running shoes"
+              onError={() => setStepsImageFailed(true)}
+            />
+          ) : (
+            <View style={[styles.stepsHeroImage, { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.track }]}>
+              <Feather name="activity" size={28} color={colors.primary} />
+            </View>
+          )}
 
           <View style={styles.stepsRemainingBadge}>
             <Feather
@@ -446,16 +468,31 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
         {vm.loading && <Text style={[styles.mutedSmall, { marginBottom: 10 }]}>Loading saved goals…</Text>}
         {vm.visibleGoals.length > 0 ? (
           vm.visibleGoals.map((goal) => (
-            <GoalItem
-              key={goal.id}
-              goal={goal}
-              colors={colors}
-              disabled={vm.operationBusy}
-              onAdd={() => vm.addProgress(goal.id)}
-              onToggle={() => vm.toggleComplete(goal.id)}
-              onEdit={() => vm.openEdit(goal)}
-              onDelete={() => setPendingDelete(goal)}
-            />
+            <View key={goal.id}>
+              <GoalItem
+                goal={goal}
+                imageUrl={vm.goalImageUrls[goal.category]}
+                colors={colors}
+                disabled={vm.operationBusy}
+                onAdd={() => vm.addProgress(goal.id)}
+                onToggle={() => vm.toggleComplete(goal.id)}
+                onEdit={() => vm.openEdit(goal)}
+                onDelete={() => setPendingDelete(goal)}
+              />
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: -5, marginBottom: 14, paddingHorizontal: 5 }}>
+                <Text style={{ color: vm.calendarErrors[goal.id] ? '#D94A4A' : colors.muted, fontSize: 11, flex: 1 }}>
+                  {vm.calendarErrors[goal.id] || (vm.calendarRecords[goal.id] && vm.calendarRecords[goal.id]?.status !== 'deleted' ? `Reminder: ${vm.calendarRecords[goal.id]?.status}` : 'No calendar reminder')}
+                </Text>
+                {vm.calendarRecords[goal.id]?.status === 'failed' || vm.calendarRecords[goal.id]?.status === 'pending' ? (
+                  <TouchableOpacity disabled={vm.calendarBusyIds[goal.id]} onPress={() => void vm.retryReminder(goal.id)}>
+                    <Text style={{ color: colors.primary, fontWeight: '800' }}>Retry</Text>
+                  </TouchableOpacity>
+                ) : null}
+                <TouchableOpacity onPress={() => setReminderGoal(goal)}>
+                  <Text style={{ color: colors.primary, fontWeight: '800', marginLeft: 12 }}>{vm.calendarRecords[goal.id] && vm.calendarRecords[goal.id]?.status !== 'deleted' ? 'Edit reminder' : 'Add reminder'}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
           ))
         ) : (
           <View
@@ -656,6 +693,18 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
         goal={vm.celebrate}
         onClose={vm.dismissCelebrate}
       />
+      {reminderGoal ? (
+        <CalendarEventEditor
+          visible
+          colors={colors}
+          initial={reminderInitial}
+          saving={vm.calendarBusyIds[reminderGoal.id]}
+          status={vm.calendarErrors[reminderGoal.id] || (vm.calendarRecords[reminderGoal.id] ? `Current status: ${vm.calendarRecords[reminderGoal.id]?.status}` : undefined)}
+          onClose={() => setReminderGoal(null)}
+          onSave={(values) => { void vm.saveReminder(reminderGoal, values).then((saved) => { if (saved) setReminderGoal(null); }); }}
+          onDelete={vm.calendarRecords[reminderGoal.id] && vm.calendarRecords[reminderGoal.id]?.status !== 'deleted' ? () => { void vm.deleteReminder(reminderGoal.id).then((deleted) => { if (deleted) setReminderGoal(null); }); } : undefined}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

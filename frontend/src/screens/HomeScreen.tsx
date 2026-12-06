@@ -167,6 +167,43 @@ export default function HomeScreen({
 
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Upcoming Events</Text>
+            <TouchableOpacity onPress={() => void vm.refreshUpcomingEvents()} accessibilityRole="button" accessibilityLabel="Refresh upcoming events">
+              <Text style={{ color: colors.primary, fontWeight: '700' }}>Refresh</Text>
+            </TouchableOpacity>
+          </View>
+          {vm.calendarState === 'loading' ? <ActivityIndicator color={colors.primary} /> : null}
+          {vm.calendarState === 'disconnected' ? (
+            <View style={[styles.eventNotice, { backgroundColor: colors.card }]}>
+              <Text style={[styles.emptyText, { color: colors.muted }]}>Connect Google Calendar to see your upcoming MoveWell events.</Text>
+              <TouchableOpacity onPress={() => vm.navigateTo('Profile')}><Text style={{ color: colors.primary, fontWeight: '800', marginTop: 8 }}>Open Connected Apps</Text></TouchableOpacity>
+            </View>
+          ) : null}
+          {vm.calendarState === 'error' ? (
+            <TouchableOpacity onPress={() => void vm.refreshUpcomingEvents()} style={[styles.eventNotice, { backgroundColor: colors.card }]} accessibilityRole="button">
+              <Text style={[styles.emptyText, { color: colors.text }]}>{vm.calendarError || 'Upcoming events could not be loaded.'}</Text>
+              <Text style={{ color: colors.primary, fontWeight: '800', marginTop: 8 }}>Tap to retry</Text>
+            </TouchableOpacity>
+          ) : null}
+          {vm.calendarState === 'ready' && vm.upcomingEvents.length === 0 ? <Text style={[styles.emptyText, { color: colors.muted }]}>No upcoming MoveWell events in the next 90 days.</Text> : null}
+          {vm.calendarState === 'ready' ? vm.upcomingEvents.map((event) => {
+            const start = event.start ? new Date(event.allDay ? `${event.start}T00:00:00` : event.start) : null;
+            const dateLabel = start && Number.isFinite(start.getTime()) ? start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Date unavailable';
+            const timeLabel = event.allDay ? 'All day' : start && Number.isFinite(start.getTime()) ? start.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+            return (
+              <View key={event.googleEventId} style={[styles.eventCard, { backgroundColor: colors.card, borderColor: colors.track }]}>
+                <View style={[styles.eventMarker, { backgroundColor: colors.primary }]} />
+                <View style={{ flex: 1 }}>
+                  <Text numberOfLines={1} style={[styles.eventTitle, { color: colors.text }]}>{event.title || 'MoveWell event'}</Text>
+                  <Text style={[styles.eventMeta, { color: colors.muted }]}>{dateLabel}{timeLabel ? ` · ${timeLabel}` : ''}</Text>
+                </View>
+              </View>
+            );
+          }) : null}
+        </View>
+
+        <View style={styles.section}>
+          <View style={styles.sectionHeader}>
             <Text style={[styles.sectionTitle, { color: colors.text }]}>
               Your Progress
             </Text>
@@ -246,6 +283,11 @@ const styles = StyleSheet.create({
   actionIcon: { fontSize: 23, marginBottom: 6 },
   actionText: { fontSize: 10, fontWeight: '600' },
   section: { marginBottom: 24 },
+  eventNotice: { borderRadius: 14, padding: 14 },
+  eventCard: { flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderRadius: 14, padding: 13, marginBottom: 8 },
+  eventMarker: { width: 4, alignSelf: 'stretch', borderRadius: 3 },
+  eventTitle: { fontSize: 13, fontWeight: '800' },
+  eventMeta: { fontSize: 11, marginTop: 4 },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

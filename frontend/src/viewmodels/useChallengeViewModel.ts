@@ -3,6 +3,9 @@ import type { Challenge, ChallengeTab } from '../models/challenge';
 import { challengeRepository, type CloudChallenge } from '../repositories/challengeRepository';
 import { getCurrentLocation } from '../services/locationService';
 import type { MapCoordinate } from '../components/ChallengeMap.types';
+import { calendarRepository } from '../repositories/calendarRepository';
+import { buildLocalTimeRange, getDeviceTimeZone, type CalendarSyncRecord } from '../models/CalendarEventModel';
+import type { CalendarEditorValues } from '../components/CalendarEventEditor';
 
 export type DetailsTab = ChallengeTab | 'Community';
 export const CHALLENGE_TABS: readonly DetailsTab[] = ['Rules', 'Details', 'Rewards', 'Community'];
@@ -14,6 +17,8 @@ function toScreenChallenge(source: CloudChallenge): Challenge {
   const validLocation = source.latitude !== null && source.longitude !== null && Number.isFinite(source.latitude) && Number.isFinite(source.longitude) && Math.abs(source.latitude) <= 90 && Math.abs(source.longitude) <= 180;
   return {
     category: source.category, title: source.title, description: source.description,
+    imageUrl: source.imageUrl,
+    startDate: source.startDate, endDate: source.endDate,
     durationDays: Math.max(1, source.durationDays), level: source.category, participants: source.participantCount,
     endsIn: { days: Math.floor(remaining / 86400000), hours: Math.floor((remaining % 86400000) / 3600000), minutes: Math.floor((remaining % 3600000) / 60000) },
     elapsedDays: Math.max(0, Math.min(source.durationDays, Math.floor((now.getTime() - start.getTime()) / 86400000) + 1)),
@@ -31,12 +36,18 @@ export function useChallengeViewModel(challengeId?: string) {
   const [isCompleted, setIsCompleted] = useState(false);
   const ready = loadedKey === key && !!key; const loading = !!key && loadedKey !== key; const [busy, setBusy] = useState(false); const [error, setError] = useState(''); const [message, setMessage] = useState(''); const [saved, setSaved] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<MapCoordinate | null>(null); const [locationLoading, setLocationLoading] = useState(false); const [locationError, setLocationError] = useState('');
+  const [calendarRecord, setCalendarRecord] = useState<CalendarSyncRecord | null>(null); const [calendarBusy, setCalendarBusy] = useState(false); const [calendarError, setCalendarError] = useState('');
   const refresh = useCallback(async () => {
     if (!key) { setError('This challenge is unavailable.'); setLoadedKey(key); return; }
-    setError('');
+    setError(''); setCalendarError('');
     try {
       const [source, participation, isSaved] = await Promise.all([challengeRepository.getChallenge(key), challengeRepository.getParticipation(key), challengeRepository.getSaved(key)]);
-      setChallenge(toScreenChallenge(source)); setResolvedChallengeId(source.id); setJoined(participation?.status === 'active' || participation?.status === 'completed'); setIsCompleted(participation?.status === 'completed');
+      const isJoined = participation?.status === 'active' || participation?.status === 'completed';
+      setChallenge(toScreenChallenge(source)); setResolvedChallengeId(source.id); setJoined(isJoined); setIsCompleted(participation?.status === 'completed');
+      if (isJoined) {
+        try { setCalendarRecord(await calendarRepository.getSyncRecord('challenge', source.id)); }
+        catch (calendarCause) { setCalendarRecord(null); setCalendarError(calendarCause instanceof Error ? calendarCause.message : 'Calendar sync status is unavailable.'); }
+      } else setCalendarRecord(null);
       setDays(participation?.completedDays.filter((day) => day <= source.durationDays) ?? []); setSaved(isSaved);
     } catch (e) { console.warn('Challenge details load failed:', e); setError(e instanceof Error ? e.message : 'Challenge information could not be loaded. Try again.'); }
     finally { setLoadedKey(key); }
@@ -68,11 +79,38 @@ export function useChallengeViewModel(challengeId?: string) {
     catch (e) { console.warn('Challenge progress update failed:', e); setError(e instanceof Error ? e.message : 'Progress could not be saved. Try again.'); }
     finally { setBusy(false); }
   }, [ready, joined, busy, challenge.durationDays, challenge.elapsedDays, days, key]);
+  const saveCalendarEvent = useCallback(async (values: CalendarEditorValues) => {
+    if (!ready || !joined || !resolvedChallengeId || !challenge.startDate || !challenge.endDate || calendarBusy) return false;
+    setCalendarBusy(true); setCalendarError('');
+    try {
+      const range = buildLocalTimeRange(values.date, values.startTime, values.durationMinutes, 366 * 24 * 60);
+      const details = values.description.replace(/\n\nChallenge dates: .*$/s, '').trim();
+      const description = `${details}\n\nChallenge dates: ${challenge.startDate} to ${challenge.endDate}`.trim();
+      await calendarRepository.upsertEvent({ sourceType: 'challenge', sourceId: resolvedChallengeId, title: values.title.trim(), description, ...range, timeZone: getDeviceTimeZone() });
+      setCalendarRecord(await calendarRepository.getSyncRecord('challenge', resolvedChallengeId));
+      return true;
+    } catch (cause) { setCalendarError(cause instanceof Error ? cause.message : 'Challenge event could not be synchronized.'); return false; }
+    finally { setCalendarBusy(false); }
+  }, [ready, joined, resolvedChallengeId, challenge.startDate, challenge.endDate, calendarBusy]);
+  const deleteCalendarEvent = useCallback(async () => {
+    if (!resolvedChallengeId || calendarBusy) return false;
+    setCalendarBusy(true); setCalendarError('');
+    try { await calendarRepository.deleteEvent('challenge', resolvedChallengeId); setCalendarRecord(await calendarRepository.getSyncRecord('challenge', resolvedChallengeId)); return true; }
+    catch (cause) { setCalendarError(cause instanceof Error ? cause.message : 'Challenge event could not be deleted.'); return false; }
+    finally { setCalendarBusy(false); }
+  }, [resolvedChallengeId, calendarBusy]);
+  const retryCalendarEvent = useCallback(async () => {
+    if (!resolvedChallengeId || calendarBusy) return false;
+    setCalendarBusy(true); setCalendarError('');
+    try { await calendarRepository.retrySync('challenge', resolvedChallengeId); setCalendarRecord(await calendarRepository.getSyncRecord('challenge', resolvedChallengeId)); return true; }
+    catch (cause) { setCalendarError(cause instanceof Error ? cause.message : 'Challenge event sync could not be retried.'); return false; }
+    finally { setCalendarBusy(false); }
+  }, [resolvedChallengeId, calendarBusy]);
   const requestCurrentLocation = useCallback(async () => {
     setLocationLoading(true); setLocationError('');
     try { setCurrentLocation(await getCurrentLocation()); }
     catch (e) { console.warn('Current location lookup failed:', e); setLocationError(e instanceof Error ? e.message : 'Your current location is unavailable. Check GPS and try again.'); }
     finally { setLocationLoading(false); }
   }, []);
-  return { challenge, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, loading, busy, error, message, dismissFeedback: () => { setError(''); setMessage(''); }, refresh, currentLocation, requestCurrentLocation, locationLoading, locationError };
+  return { challenge, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, loading, busy, error, message, dismissFeedback: () => { setError(''); setMessage(''); }, refresh, currentLocation, requestCurrentLocation, locationLoading, locationError, calendarRecord, calendarBusy, calendarError, saveCalendarEvent, deleteCalendarEvent, retryCalendarEvent };
 }

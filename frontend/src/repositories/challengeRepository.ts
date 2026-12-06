@@ -74,6 +74,9 @@ type ChallengeRow = {
   location_name: string | null;
 };
 
+const CHALLENGE_COLUMNS =
+  'id, title, description, category, duration_days, goal_value, goal_unit, rules, reward_points, image_url, start_date, end_date, status, latitude, longitude, location_name';
+
 const LEGACY_STEP_ID = 'steps-7';
 const LEGACY_STEP_TITLE = '7-Day Step Challenge';
 
@@ -237,7 +240,7 @@ export const challengeRepository = {
 
       const { data, error } = await supabase
         .from('challenges')
-        .select('*')
+        .select(CHALLENGE_COLUMNS)
         .in('status', ['active', 'upcoming'])
         .order('start_date', { ascending: true });
 
@@ -260,7 +263,7 @@ export const challengeRepository = {
     try {
       config();
 
-      let query = supabase.from('challenges').select('*');
+      let query = supabase.from('challenges').select(CHALLENGE_COLUMNS);
 
       if (idOrLegacy === LEGACY_STEP_ID) {
         query = query.eq(
@@ -362,7 +365,7 @@ export const challengeRepository = {
         error: challengeError,
       } = await supabase
         .from('challenges')
-        .select('*')
+        .select(CHALLENGE_COLUMNS)
         .in('id', ids);
 
       if (challengeError) throw challengeError;

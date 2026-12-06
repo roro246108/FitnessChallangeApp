@@ -2,6 +2,9 @@
 import React, { useState } from 'react';
 import {
   View,
+  Alert,
+  Keyboard,
+  Modal,
   Text,
   TextInput,
   ScrollView,
@@ -19,13 +22,6 @@ import BottomNav from '../components/BottomNav';
 import useRecordWorkoutViewModel from '../viewmodels/RecordWorkoutViewModel';
 import type { Colors } from '../theme/Color';
 
-const workoutImages = {
-  Running: require('../assets/photos/running.jpg'),
-  Strength: require('../assets/photos/Strength.jpg'),
-  Cardio: require('../assets/photos/Cardio.jpg'),
-  Yoga: require('../assets/photos/Yoga.jpg'),
-};
-
 interface RecordWorkoutScreenProps {
   colors: Colors;
   darkMode: boolean;
@@ -40,7 +36,10 @@ export default function RecordWorkoutScreen({
   onNavigate,
 }: RecordWorkoutScreenProps) {
   const vm = useRecordWorkoutViewModel();
+  const [failedWorkoutImages, setFailedWorkoutImages] = useState<Set<string>>(() => new Set());
   const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showTimePicker, setShowTimePicker] = useState(false);
+  const [pickerDate, setPickerDate] = useState(new Date());
 
   const getPickerDate = (value: string): Date => {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -70,6 +69,13 @@ export default function RecordWorkoutScreen({
 
     return `${year}-${month}-${day}`;
   };
+  const getPickerTime = (value: string): Date => {
+    const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+    const result = new Date();
+    if (match) result.setHours(Number(match[1]), Number(match[2]), 0, 0);
+    return result;
+  };
+  const formatTime = (value: Date): string => `${String(value.getHours()).padStart(2, '0')}:${String(value.getMinutes()).padStart(2, '0')}`;
 
   return (
     <SafeAreaView
@@ -99,6 +105,44 @@ export default function RecordWorkoutScreen({
             <Text style={[styles.subtitle, { color: colors.muted }]}>
               Track your effort and keep your streak alive
             </Text>
+          </View>
+        </View>
+
+        {/* Start time */}
+        <View style={[styles.card, styles.inputCard, { backgroundColor: colors.card }]}>
+          <Text style={styles.sectionIcon}>◷</Text>
+          <View style={styles.inputContent}>
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>Start time</Text>
+            <Text style={[styles.helper, { color: colors.muted }]}>Choose when this workout started</Text>
+            <TextInput
+              value={vm.startTime}
+              onChangeText={vm.setStartTime}
+              placeholder="HH:MM"
+              placeholderTextColor={colors.muted}
+              keyboardType="numbers-and-punctuation"
+              autoCapitalize="none"
+              style={[styles.textInput, { backgroundColor: colors.background, borderColor: colors.track, color: colors.text }]}
+              accessibilityLabel="Workout start time in 24-hour HH:MM format"
+            />
+            <TouchableOpacity
+              activeOpacity={0.8}
+              onPress={() => { Keyboard.dismiss(); setShowTimePicker(true); }}
+              style={[styles.calendarButton, { borderColor: colors.primary, backgroundColor: colors.background }]}
+            >
+              <Text style={{ fontSize: 18 }}>◷</Text>
+              <Text style={[styles.calendarButtonText, { color: colors.primary }]}>Choose start time</Text>
+            </TouchableOpacity>
+            {showTimePicker && Platform.OS !== 'ios' && (
+              <DateTimePicker
+                value={getPickerTime(vm.startTime)}
+                mode="time"
+                display="default"
+                onChange={(event, selectedTime) => {
+                  setShowTimePicker(false);
+                  if (event.type === 'set' && selectedTime) vm.setStartTime(formatTime(selectedTime));
+                }}
+              />
+            )}
           </View>
         </View>
 
@@ -137,14 +181,13 @@ export default function RecordWorkoutScreen({
                   ]}
                 >
                   <ImageBackground
-                    source={
-                      workoutImages[
-                        item.id as keyof typeof workoutImages
-                      ]
-                    }
+                    source={vm.workoutImageUrls[item.id] && !failedWorkoutImages.has(item.id)
+                      ? { uri: vm.workoutImageUrls[item.id]! }
+                      : undefined}
                     style={styles.typeImageBackground}
                     imageStyle={styles.typeImageStyle}
                     resizeMode="cover"
+                    onError={() => setFailedWorkoutImages((current) => new Set(current).add(item.id))}
                   >
                     <View
                       style={[
@@ -174,14 +217,13 @@ export default function RecordWorkoutScreen({
 
           {/* Banner photo changes with the selected workout */}
           <ImageBackground
-            source={
-              workoutImages[
-                vm.workoutType as keyof typeof workoutImages
-              ]
-            }
+            source={vm.workoutImageUrls[vm.workoutType] && !failedWorkoutImages.has(vm.workoutType)
+              ? { uri: vm.workoutImageUrls[vm.workoutType]! }
+              : undefined}
             style={styles.banner}
             imageStyle={styles.bannerImage}
             resizeMode="cover"
+            onError={() => setFailedWorkoutImages((current) => new Set(current).add(vm.workoutType))}
           >
             <View style={styles.bannerOverlay} />
 
@@ -320,7 +362,12 @@ export default function RecordWorkoutScreen({
 
             <TouchableOpacity
               activeOpacity={0.8}
-              onPress={() => setShowDatePicker(true)}
+              onPress={() => {
+                Keyboard.dismiss();
+                const selectedDate = getPickerDate(vm.date);
+                setPickerDate(selectedDate);
+                setShowDatePicker(true);
+              }}
               style={[
                 styles.calendarButton,
                 {
@@ -340,25 +387,17 @@ export default function RecordWorkoutScreen({
               </Text>
             </TouchableOpacity>
 
-            {showDatePicker && (
+            {showDatePicker && Platform.OS !== 'ios' && (
               <DateTimePicker
                 value={getPickerDate(vm.date)}
                 mode="date"
-                display={
-                  Platform.OS === 'ios' ? 'spinner' : 'calendar'
-                }
+                display="calendar"
                 maximumDate={new Date()}
                 onChange={(event, selectedDate) => {
-                  if (Platform.OS === 'android') {
-                    setShowDatePicker(false);
-                  }
+                  setShowDatePicker(false);
 
                   if (event.type === 'set' && selectedDate) {
                     vm.setDate(formatDate(selectedDate));
-                  }
-
-                  if (event.type === 'dismissed') {
-                    setShowDatePicker(false);
                   }
                 }}
               />
@@ -510,6 +549,7 @@ export default function RecordWorkoutScreen({
             <Text style={styles.successText}>{vm.message}</Text>
           </View>
         ) : null}
+        {vm.calendarFeedback ? <Text accessibilityRole="alert" style={[styles.helper, { color: vm.calendarFeedback.includes('failed') || vm.calendarFeedback.includes('could not') ? '#D9435F' : colors.primary, marginBottom: 12 }]}>{vm.calendarFeedback}</Text> : null}
 
         <TouchableOpacity
           activeOpacity={0.85}
@@ -580,8 +620,14 @@ export default function RecordWorkoutScreen({
                   </Text>
 
                   <Text style={[styles.helper, { color: colors.muted }]}>
-                    {workout.date} · {workout.calories} estimated kcal
+                    {workout.date} · {workout.startTime ?? 'Time not recorded'} · {workout.calories} estimated kcal
                   </Text>
+                  {vm.calendarStatuses[workout.id] ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
+                      <Text style={[styles.helper, { color: vm.calendarStatuses[workout.id] === 'failed' ? '#D9435F' : colors.muted }]}>Calendar: {vm.calendarStatuses[workout.id]}</Text>
+                      {(vm.calendarStatuses[workout.id] === 'failed' || vm.calendarStatuses[workout.id] === 'pending') && <TouchableOpacity onPress={() => void vm.retryCalendarSync(workout.id)}><Text style={{ color: colors.primary, fontSize: 11, fontWeight: '800' }}>Retry</Text></TouchableOpacity>}
+                    </View>
+                  ) : null}
 
                   {workout.notes ? (
                     <Text
@@ -595,20 +641,94 @@ export default function RecordWorkoutScreen({
                   ) : null}
                 </View>
 
-                <TouchableOpacity
-                  onPress={() => vm.editWorkout(workout)}
-                >
-                  <Text
-                    style={{ color: colors.primary, fontWeight: '700' }}
+                <View style={styles.workoutActions}>
+                  <TouchableOpacity
+                    disabled={vm.isSaving || Boolean(vm.deletingId)}
+                    onPress={() => vm.editWorkout(workout)}
                   >
-                    Edit
-                  </Text>
-                </TouchableOpacity>
+                    <Text style={{ color: colors.primary, fontWeight: '700' }}>
+                      Edit
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    disabled={vm.isSaving || Boolean(vm.deletingId)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${workout.type} workout`}
+                    onPress={() => Alert.alert(
+                      'Delete workout?',
+                      'This workout will be removed from your records.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        { text: 'Delete', style: 'destructive', onPress: () => { void vm.deleteWorkout(workout.id); } },
+                      ],
+                    )}
+                  >
+                    <Text style={{ color: '#D9435F', fontWeight: '700' }}>
+                      {vm.deletingId === workout.id ? 'Deleting…' : 'Delete'}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
             ))}
           </View>
         )}
       </ScrollView>
+
+      {Platform.OS === 'ios' && (
+        <Modal
+          visible={showDatePicker}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setShowDatePicker(false)}
+        >
+          <View style={styles.dateModalBackdrop}>
+            <View style={[styles.dateModal, { backgroundColor: colors.card }]}>
+              <View style={[styles.dateModalHeader, { borderBottomColor: colors.track }]}>
+                <TouchableOpacity onPress={() => setShowDatePicker(false)}>
+                  <Text style={[styles.dateModalAction, { color: colors.muted }]}>Cancel</Text>
+                </TouchableOpacity>
+                <Text style={[styles.dateModalTitle, { color: colors.text }]}>Choose workout date</Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    vm.setDate(formatDate(pickerDate));
+                    setShowDatePicker(false);
+                  }}
+                >
+                  <Text style={[styles.dateModalAction, { color: colors.primary }]}>Done</Text>
+                </TouchableOpacity>
+              </View>
+              <DateTimePicker
+                value={pickerDate}
+                mode="date"
+                display="inline"
+                themeVariant={darkMode ? 'dark' : 'light'}
+                textColor={colors.text}
+                accentColor={colors.primary}
+                maximumDate={new Date()}
+                onChange={(_event, selectedDate) => {
+                  if (selectedDate) setPickerDate(selectedDate);
+                }}
+                style={styles.iosDatePicker}
+              />
+            </View>
+          </View>
+        </Modal>
+      )}
+
+      {Platform.OS === 'ios' && (
+        <Modal visible={showTimePicker} transparent animationType="slide" onRequestClose={() => setShowTimePicker(false)}>
+          <View style={styles.dateModalBackdrop}>
+            <View style={[styles.dateModal, { backgroundColor: colors.card }]}>
+              <View style={[styles.dateModalHeader, { borderBottomColor: colors.track }]}>
+                <TouchableOpacity onPress={() => setShowTimePicker(false)}><Text style={[styles.dateModalAction, { color: colors.muted }]}>Cancel</Text></TouchableOpacity>
+                <Text style={[styles.dateModalTitle, { color: colors.text }]}>Choose workout time</Text>
+                <TouchableOpacity onPress={() => { vm.setStartTime(formatTime(pickerDate)); setShowTimePicker(false); }}><Text style={[styles.dateModalAction, { color: colors.primary }]}>Done</Text></TouchableOpacity>
+              </View>
+              <DateTimePicker value={getPickerTime(vm.startTime)} mode="time" display="spinner" themeVariant={darkMode ? 'dark' : 'light'} textColor={colors.text} accentColor={colors.primary} onChange={(_event, value) => { if (value) setPickerDate(value); }} />
+            </View>
+          </View>
+        </Modal>
+      )}
 
       <BottomNav
         colors={colors}
@@ -951,5 +1071,27 @@ const styles = StyleSheet.create({
 
   savedWorkoutTitle: { fontSize: 13, fontWeight: '800' },
   savedNotes: { fontSize: 11, marginTop: 5 },
+  workoutActions: { alignItems: 'flex-end', gap: 12 },
+  dateModalBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+  },
+  dateModal: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    paddingBottom: 24,
+  },
+  dateModalHeader: {
+    minHeight: 54,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  dateModalTitle: { fontSize: 15, fontWeight: '700' },
+  dateModalAction: { fontSize: 15, fontWeight: '700' },
+  iosDatePicker: { alignSelf: 'stretch', marginHorizontal: 10 },
 
 });

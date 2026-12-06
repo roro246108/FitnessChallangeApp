@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -11,10 +11,11 @@ import { Feather } from '@expo/vector-icons';
 
 import type { Colors } from '../theme/Color';
 import type { Goal } from '../viewmodels/useMyGoalsViewModel';
-import { CATEGORY_IMAGE, INK } from '../data/goalMeta';
+import { CATEGORY_ICON, INK } from '../data/goalMeta';
 
 interface Props {
   goal: Goal;
+  imageUrl: string | null;
   colors: Colors;
   onAdd: () => void;
   onToggle: () => void;
@@ -25,6 +26,7 @@ interface Props {
 
 export default function GoalItem({
   goal,
+  imageUrl,
   colors,
   onAdd,
   onToggle,
@@ -32,6 +34,7 @@ export default function GoalItem({
   onDelete,
   disabled = false,
 }: Props) {
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
   const done = goal.current >= goal.target;
   const pct =
     goal.target > 0
@@ -53,12 +56,19 @@ export default function GoalItem({
       ]}
     >
       <View style={styles.top}>
-        <Image
-          source={{ uri: CATEGORY_IMAGE[goal.category] }}
-          style={styles.goalImage}
-          resizeMode="cover"
-          accessibilityLabel={`${goal.category} photo`}
-        />
+        {imageUrl && imageUrl !== failedImageUrl ? (
+          <Image
+            source={{ uri: imageUrl }}
+            style={styles.goalImage}
+            resizeMode="cover"
+            accessibilityLabel={`${goal.category} photo`}
+            onError={() => setFailedImageUrl(imageUrl)}
+          />
+        ) : (
+          <View style={[styles.goalImage, styles.goalImageFallback]} accessibilityLabel={`${goal.category} icon`}>
+            <Text style={styles.goalImageFallbackText}>{CATEGORY_ICON[goal.category]}</Text>
+          </View>
+        )}
 
         <View style={styles.info}>
           <Text
@@ -266,6 +276,13 @@ const styles = StyleSheet.create({
     height: 92,
     borderRadius: 14,
     backgroundColor: '#241C40',
+  },
+  goalImageFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  goalImageFallbackText: {
+    fontSize: 30,
   },
   info: {
     flex: 1,

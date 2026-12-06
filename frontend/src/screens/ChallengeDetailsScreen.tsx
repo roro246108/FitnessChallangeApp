@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View, Text, Animated, Pressable, StyleSheet, StatusBar, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/useTheme';
@@ -15,8 +15,8 @@ import CommunityTab from '../components/CommunityTab';
 import FadeInUp from '../components/FadeInUp';
 import ChallengeMap from '../components/ChallengeMap';
 import { RulesCard, WhyJoin } from '../components/RulesCard';
-import { CHALLENGE_IMAGES } from '../data/challengeImages';
 import { CHALLENGE_TABS, useChallengeViewModel } from '../viewmodels/useChallengeViewModel';
+import CalendarEventEditor, { type CalendarEditorValues } from '../components/CalendarEventEditor';
 
 interface Props {
   challengeId: string;
@@ -34,9 +34,10 @@ export default function ChallengeDetailsScreen({
   onSubmitProof,
 }: Props) {
   const { colors } = useTheme();
-  const { challenge: c, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, loading: challengeLoading, busy, error: challengeError, message, refresh: loadChallenge, currentLocation, requestCurrentLocation, locationLoading, locationError } =
+  const { challenge: c, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, loading: challengeLoading, busy, error: challengeError, message, refresh: loadChallenge, currentLocation, requestCurrentLocation, locationLoading, locationError, calendarRecord, calendarBusy, calendarError, saveCalendarEvent, deleteCalendarEvent, retryCalendarEvent } =
     useChallengeViewModel(challengeId);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const [calendarEditorVisible, setCalendarEditorVisible] = useState(false);
 
   const [scrollY] = useState(() => new Animated.Value(0));
   const onScroll = Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], {
@@ -46,6 +47,17 @@ export default function ChallengeDetailsScreen({
   const [joinScale] = useState(() => new Animated.Value(1));
   const pressTo = (v: number) =>
     Animated.spring(joinScale, { toValue: v, useNativeDriver: NATIVE, speed: 40 }).start();
+
+  const calendarInitial = useMemo<CalendarEditorValues>(() => {
+    const existing = calendarRecord?.event;
+    const start = existing?.startDateTime;
+    const end = existing?.endDateTime;
+    const date = start?.slice(0, 10) ?? c.startDate ?? new Date().toISOString().slice(0, 10);
+    const time = start?.slice(11, 16) ?? '09:00';
+    const challengeSpan = c.startDate && c.endDate ? Math.round((Date.parse(`${c.endDate}T00:00:00Z`) - Date.parse(`${c.startDate}T00:00:00Z`)) / 60000) + 24 * 60 : 60;
+    const duration = start && end ? Math.max(1, Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000)) : challengeSpan;
+    return { title: existing?.title ?? `${c.title} challenge`, description: existing?.description ?? `${c.description}\nChallenge dates: ${c.startDate ?? 'Not set'} to ${c.endDate ?? 'Not set'}`, date, startTime: time, durationMinutes: duration };
+  }, [calendarRecord, c]);
 
   if (challengeLoading || !c) {
     return (
@@ -86,7 +98,6 @@ export default function ChallengeDetailsScreen({
   const invalidChallengeLocation = !!c.location && !challengeLocation;
 
   const category = c.category;
-
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
       <StatusBar barStyle="light-content" />
@@ -100,7 +111,7 @@ export default function ChallengeDetailsScreen({
           onBack={onBack}
           scrollY={scrollY}
           category={category}
-          image={CHALLENGE_IMAGES[category as keyof typeof CHALLENGE_IMAGES] ?? CHALLENGE_IMAGES.Steps}
+          imageUrl={c.imageUrl}
           title={c.title}
           description={c.description}
           durationDays={c.durationDays}
@@ -172,6 +183,25 @@ export default function ChallengeDetailsScreen({
             </FadeInUp>
           )}
 
+          {joined && (
+            <FadeInUp>
+              <Pressable
+                accessibilityRole="button"
+                disabled={!c.startDate || !c.endDate || calendarBusy}
+                onPress={() => setCalendarEditorVisible(true)}
+                style={[styles.proofBtn, { borderColor: colors.primary, opacity: !c.startDate || !c.endDate ? 0.5 : 1 }]}
+              >
+                <Ionicons name="calendar-outline" size={20} color={colors.primary} />
+                <Text style={[styles.proofText, { color: colors.primary }]}>
+                  {calendarBusy ? 'Syncing calendar…' : calendarRecord?.status === 'synced' ? 'Edit calendar event' : calendarRecord?.status === 'failed' || calendarRecord?.status === 'pending' ? 'Edit calendar event' : 'Add to Google Calendar'}
+                </Text>
+              </Pressable>
+              {!!calendarRecord && calendarRecord.status !== 'deleted' && <Text style={[styles.feedback, { color: colors.muted }]}>Calendar status: {calendarRecord.status}</Text>}
+              {!!calendarRecord && (calendarRecord.status === 'failed' || calendarRecord.status === 'pending') && <Pressable disabled={calendarBusy} onPress={() => void retryCalendarEvent()}><Text style={[styles.feedback, { color: colors.primary }]}>Retry calendar sync</Text></Pressable>}
+              {!!calendarError && <Text accessibilityRole="alert" style={[styles.feedback, { color: '#D94A4A' }]}>{calendarError}</Text>}
+            </FadeInUp>
+          )}
+
           <FadeInUp delay={200} style={styles.block}>
             <CountdownBlock
               {...c.endsIn}
@@ -224,6 +254,18 @@ export default function ChallengeDetailsScreen({
         activeScreen={activeScreen}
         onNavigate={onNavigate}
       />
+
+      {calendarEditorVisible ? <CalendarEventEditor
+        visible
+        colors={colors}
+        initial={calendarInitial}
+        maxDurationMinutes={366 * 24 * 60}
+        saving={calendarBusy}
+        status={calendarError || (calendarRecord ? `Current status: ${calendarRecord.status}` : undefined)}
+        onClose={() => setCalendarEditorVisible(false)}
+        onSave={(values) => { void saveCalendarEvent(values).then((saved) => { if (saved) setCalendarEditorVisible(false); }); }}
+        onDelete={calendarRecord && calendarRecord.status !== 'deleted' ? () => { void deleteCalendarEvent().then((deleted) => { if (deleted) setCalendarEditorVisible(false); }); } : undefined}
+      /> : null}
 
       {!!challengeError && <Pressable disabled={busy} onPress={() => { void loadChallenge(); }} accessibilityRole="button"><Text style={[styles.feedback, { color: '#D94A4A' }]}>{challengeError}  Tap to retry.</Text></Pressable>}
       {!!message && <Text style={[styles.feedback, { color: colors.primary }]}>{message}</Text>}

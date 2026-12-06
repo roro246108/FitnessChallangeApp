@@ -3,6 +3,8 @@ import type { ActivityData, Challenge } from '../models/ActivityModel';
 import { getTodayDate, type Workout } from '../models/WorkoutModel';
 import { challengeRepository } from '../repositories/challengeRepository';
 import { workoutRepository } from '../repositories/workoutRepository';
+import { calendarRepository } from '../repositories/calendarRepository';
+import type { CalendarEvent } from '../models/CalendarEventModel';
 
 function workoutStreak(workouts: Workout[], today: string): number {
   const activeDates = new Set(workouts.map((workout) => workout.date));
@@ -46,12 +48,40 @@ export default function useHomeViewModel() {
   const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const [upcomingEvents, setUpcomingEvents] = useState<CalendarEvent[]>([]);
+  const [calendarState, setCalendarState] = useState<'loading' | 'ready' | 'disconnected' | 'error'>('loading');
+  const [calendarError, setCalendarError] = useState('');
   const requestLock = useRef(false);
 
   const activeScreen = history[history.length - 1];
   const activity = useMemo(() => dashboardActivity(workouts), [workouts]);
   const activeChallenges = useMemo(() => challenges, [challenges]);
   const achievements = useMemo(() => [], []);
+
+  const refreshUpcomingEvents = useCallback(async (): Promise<void> => {
+    setCalendarState('loading'); setCalendarError('');
+    try {
+      const status = await calendarRepository.getConnectionStatus();
+      if (!status.connected) { setUpcomingEvents([]); setCalendarState('disconnected'); return; }
+      const start = new Date();
+      const end = new Date(start);
+      end.setDate(end.getDate() + 90);
+      const events = await calendarRepository.listEvents({ timeMin: start.toISOString(), timeMax: end.toISOString(), onlyAppEvents: true });
+      const seen = new Set<string>();
+      const todayKey = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+      const upcoming = events.filter((event) => {
+        if (!event.googleEventId || seen.has(event.googleEventId)) return false;
+        seen.add(event.googleEventId);
+        if (!event.start) return false;
+        const eventTime = event.allDay ? new Date(`${event.start}T00:00:00`).getTime() : Date.parse(event.start);
+        return Number.isFinite(eventTime) && (event.allDay ? event.start >= todayKey : eventTime >= start.getTime());
+      }).sort((a, b) => Date.parse(a.start ?? '') - Date.parse(b.start ?? ''));
+      setUpcomingEvents(upcoming); setCalendarState('ready');
+    } catch (cause) {
+      setUpcomingEvents([]); setCalendarState('error');
+      setCalendarError(cause instanceof Error ? cause.message : 'Upcoming events could not be loaded.');
+    }
+  }, []);
 
   const refresh = useCallback(async (): Promise<void> => {
     if (requestLock.current) return;
@@ -82,6 +112,7 @@ export default function useHomeViewModel() {
             title: challenge.title,
             description: challenge.description,
             category: challenge.category,
+            imageUrl: challenge.imageUrl,
             duration: totalDays,
             day: Math.min(totalDays, elapsedDays),
             totalDays,
@@ -106,6 +137,12 @@ export default function useHomeViewModel() {
     return () => clearTimeout(timer);
   }, [activeScreen, refresh]);
 
+  useEffect(() => {
+    if (activeScreen !== 'Home') return undefined;
+    const timer = setTimeout(() => { void refreshUpcomingEvents(); }, 0);
+    return () => clearTimeout(timer);
+  }, [activeScreen, refreshUpcomingEvents]);
+
   const toggleTheme = (): void => setDarkMode((current) => !current);
   const navigateTo = (screen: string): void => {
     if (!screen.trim()) return;
@@ -115,5 +152,5 @@ export default function useHomeViewModel() {
   const goHome = (): void => setHistory(['Home']);
   const goBack = (): void => setHistory((current) => current.length > 1 ? current.slice(0, -1) : ['Home']);
 
-  return { darkMode, toggleTheme, activeScreen, navigateTo, goHome, goBack, activity, challenges, activeChallenges, achievements, isLoading, error, refresh };
+  return { darkMode, toggleTheme, activeScreen, navigateTo, goHome, goBack, activity, challenges, activeChallenges, achievements, isLoading, error, refresh, upcomingEvents, calendarState, calendarError, refreshUpcomingEvents };
 }

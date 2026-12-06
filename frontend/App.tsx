@@ -96,6 +96,7 @@ function AppContent() {
     currentUserName: profileVm.profile.fullName,
     currentUserUsername: profileVm.profile.username,
     currentUserInitials: profileVm.initials,
+    currentUserAvatarUrl: profileVm.avatarUrl,
     friends: friendsVm.friends,
   });
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { MOCK_POSTS, type Comment, type CommunityPost, type Reaction } from '../data/mockCommunity';
 import { evidenceRepository } from '../repositories/evidenceRepository';
+import { imageRepository } from '../repositories/imageRepository';
 
 const INTERACTIONS_KEY = 'fitness.community.v1';
 
@@ -64,7 +65,12 @@ export default function useCommunityViewModel(challengeTitle: string) {
 
   const posts: PostView[] = useMemo(
     () =>
-      [...own, ...MOCK_POSTS].map((p) => {
+      [...own, ...MOCK_POSTS.map((post) => ({
+        ...post,
+        uri: post.photoPath
+          ? imageRepository.getPublicWorkoutPhotoUrl(post.photoPath) ?? undefined
+          : undefined,
+      }))].map((p) => {
         const i = interactions[p.id];
         return {
           ...p,

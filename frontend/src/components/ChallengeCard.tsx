@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -10,14 +10,7 @@ import {
 
 import type { Challenge } from '../models/ActivityModel';
 import type { Colors } from '../theme/Color';
-
-// Images for each challenge category
-const challengeImages: Record<string, number> = {
-  Steps: require('../assets/photos/steps.jpg'),
-  Strength: require('../assets/photos/Strength.jpg'),
-  Cardio: require('../assets/photos/Cardio.jpg'),
-  Flexibility: require('../assets/photos/flexibility.jpg'),
-};
+import { getValidChallengeImageUrl } from '../data/challengeImages';
 
 interface ChallengeCardProps {
   challenge: Challenge;
@@ -30,9 +23,10 @@ export default function ChallengeCard({
   colors,
   onPress,
 }: ChallengeCardProps) {
-  const imageSource =
-    challengeImages[challenge.category] ??
-    challengeImages.Steps;
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
+  const remoteImageUrl = getValidChallengeImageUrl(challenge.imageUrl);
+  const useRemoteImage = !!remoteImageUrl && remoteImageUrl !== failedImageUrl;
+  const imageSource = useRemoteImage ? { uri: remoteImageUrl } : undefined;
 
   return (
     <TouchableOpacity
@@ -51,6 +45,7 @@ export default function ChallengeCard({
         style={styles.image}
         imageStyle={styles.imageStyle}
         resizeMode="cover"
+        onError={useRemoteImage ? () => setFailedImageUrl(remoteImageUrl) : undefined}
       >
         <View style={styles.imageOverlay} />
       </ImageBackground>

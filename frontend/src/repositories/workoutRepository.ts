@@ -16,13 +16,14 @@ interface WorkoutRow {
   duration_minutes: number;
   calories_burned: number | null;
   workout_date: string;
+  start_time: string | null;
   notes: string | null;
   created_at: string;
   updated_at: string;
 }
 
 const WORKOUT_COLUMNS =
-  'id, user_id, workout_type, effort_level, duration_minutes, calories_burned, workout_date, notes, created_at, updated_at';
+  'id, user_id, workout_type, effort_level, duration_minutes, calories_burned, workout_date, start_time, notes, created_at, updated_at';
 
 const effortToDatabase: Record<EffortLevel, DatabaseEffort> = {
   Easy: 'Low',
@@ -60,6 +61,7 @@ function rowToWorkout(row: WorkoutRow): Workout {
     type: workoutType,
     duration: row.duration_minutes,
     date: row.workout_date.slice(0, 10),
+    startTime: row.start_time?.slice(0, 5) ?? null,
     notes: row.notes ?? '',
     effort: getDatabaseEffort(row.effort_level),
     calories: row.calories_burned ?? 0,
@@ -108,6 +110,7 @@ function toDatabaseValues(workout: WorkoutDraft) {
     duration_minutes: workout.duration,
     calories_burned: workout.calories,
     workout_date: dateToTimestamp(workout.date),
+    start_time: workout.startTime,
     notes: workout.notes.trim() || null,
   };
 }

@@ -13,9 +13,6 @@ import { useTheme } from '../theme/useTheme';
 import { REACTIONS, type Reaction } from '../data/mockCommunity';
 import type { PostView } from '../viewmodels/useCommunityViewModel';
 
-const DEFAULT_AVATAR =
-  'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=160&h=160&q=85';
-
 interface Props {
   post: PostView;
   onReact: (r: Reaction) => void;
@@ -50,7 +47,7 @@ export default function CommunityPostCard({
   }, [entrance]);
 
   const showPhoto = !!post.uri && !imgFailed;
-  const avatarUri = post.avatarUri || DEFAULT_AVATAR;
+  const avatarUri = post.avatarUri;
 
   const animatePress = (value: number) => {
     Animated.spring(pressScale, {
@@ -91,7 +88,7 @@ export default function CommunityPostCard({
             },
           ]}
         >
-          {!avatarFailed ? (
+          {avatarUri && !avatarFailed ? (
             <Image
               source={{ uri: avatarUri }}
               style={styles.avatarImage}

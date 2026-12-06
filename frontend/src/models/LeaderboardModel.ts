@@ -99,7 +99,6 @@ function toLeaderboardUser(
     username: user.username,
     initials: user.initials,
     avatarColor: user.avatarColor,
-    avatar: user.avatar,
     totalPoints: user.points.allTime,
     pointsByPeriod: toPointsByPeriod(user.points),
     activeChallengeIds: [...user.activeChallengeIds],

@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -23,6 +25,7 @@ import type {
 } from '../models/LeaderboardModel';
 import type { ProfileTextField } from '../models/ProfileModel';
 import type { Colors } from '../theme/Color';
+import { calendarRepository } from '../repositories/calendarRepository';
 import type { AuthResult } from '../viewmodels/AuthViewModel';
 import useProfileViewModel, {
   type FeedbackMessage,
@@ -141,6 +144,10 @@ export default function ProfileScreen({
 }: ProfileScreenProps) {
   const [logoutMessage, setLogoutMessage] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [calendarStatus, setCalendarStatus] = useState<{ connected: boolean; email: string | null }>({ connected: false, email: null });
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [calendarBusy, setCalendarBusy] = useState(false);
+  const [calendarMessage, setCalendarMessage] = useState('');
   const loadProfile = vm.loadProfile;
   const isReady = vm.status === 'ready';
   const { stats, level, fitnessGoals, activeChallenges, badges } = vm.activity;
@@ -160,6 +167,65 @@ export default function ProfileScreen({
   useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
+
+  useEffect(() => {
+    let active = true;
+    calendarRepository.getConnectionStatus().then((status) => {
+      if (active) setCalendarStatus({ connected: status.connected, email: status.email });
+    }).catch((error: unknown) => {
+      if (active) setCalendarMessage(error instanceof Error ? error.message : 'Calendar connection status is unavailable.');
+    }).finally(() => { if (active) setCalendarLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const refreshCalendarStatus = async () => {
+    const status = await calendarRepository.getConnectionStatus();
+    setCalendarStatus({ connected: status.connected, email: status.email });
+  };
+  const connectCalendar = async () => {
+    if (calendarBusy) return;
+    setCalendarBusy(true); setCalendarMessage('');
+    try {
+      await calendarRepository.connect();
+      await refreshCalendarStatus();
+      const retried = await calendarRepository.retryPendingSyncs();
+      setCalendarMessage(retried.failed ? `Google Calendar connected. ${retried.failed} pending item(s) still need retry.` : 'Google Calendar connected successfully.');
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      setCalendarMessage(code === 'cancelled' ? 'Google Calendar connection was cancelled.' : error instanceof Error ? error.message : 'Google Calendar could not be connected.');
+      void refreshCalendarStatus().catch(() => undefined);
+    } finally { setCalendarBusy(false); }
+  };
+  const performCalendarDisconnect = () => {
+    if (calendarBusy) return;
+    setCalendarBusy(true); setCalendarMessage('');
+    void calendarRepository.disconnect().then((result) => {
+      setCalendarStatus({ connected: false, email: null });
+      setCalendarMessage(result.revocationConfirmed ? 'Google Calendar disconnected. Existing events were kept.' : 'Disconnected locally. Google could not confirm token revocation; reconnect before syncing again.');
+    }).catch((error: unknown) => setCalendarMessage(error instanceof Error ? error.message : 'Google Calendar could not be disconnected.'))
+      .finally(() => setCalendarBusy(false));
+  };
+  const disconnectCalendar = () => {
+    const title = 'Disconnect Google Calendar?';
+    const message = 'Existing Google Calendar events will remain in your account. MoveWell will stop syncing until you reconnect.';
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) performCalendarDisconnect();
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Disconnect', style: 'destructive', onPress: performCalendarDisconnect },
+    ]);
+  };
+  const retryCalendarSyncs = async () => {
+    if (calendarBusy) return;
+    setCalendarBusy(true); setCalendarMessage('');
+    try {
+      const result = await calendarRepository.retryPendingSyncs();
+      setCalendarMessage(result.total ? `${result.succeeded} of ${result.total} pending calendar item(s) synced; ${result.failed} still need retry.` : 'There are no pending calendar syncs.');
+    } catch (error) { setCalendarMessage(error instanceof Error ? error.message : 'Pending calendar syncs could not be retried.'); }
+    finally { setCalendarBusy(false); }
+  };
 
   const goalAccentColors = [colors.primary, colors.lavender, colors.lime];
 
@@ -679,6 +745,41 @@ export default function ProfileScreen({
                   </Text>
                 </View>
               ))}
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionHeading}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Connected Apps</Text>
+                <Text style={[styles.sectionHint, { color: colors.muted }]}>Connect your calendar to sync workouts, challenges, and goal reminders.</Text>
+              </View>
+            </View>
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.track }]}>
+              <View style={styles.settingRow}>
+                <View style={[styles.settingIcon, { backgroundColor: colors.background }]}><Text style={[styles.settingIconText, { color: colors.primary }]}>G</Text></View>
+                <View style={styles.settingCopy}>
+                  <Text style={[styles.settingTitle, { color: colors.text }]}>Google Calendar</Text>
+                  <Text style={[styles.settingHint, { color: colors.muted }]}>{calendarLoading ? 'Checking connection…' : calendarStatus.connected ? calendarStatus.email ?? 'Connected' : 'Sync events with your Google Calendar'}</Text>
+                </View>
+                {calendarLoading ? <ActivityIndicator color={colors.primary} /> : null}
+              </View>
+              {!!calendarMessage && <Text accessibilityRole="alert" style={[styles.settingHint, { color: calendarMessage.toLowerCase().includes('could not') || calendarMessage.toLowerCase().includes('failed') ? '#D9435F' : colors.primary, paddingBottom: 10 }]}>{calendarMessage}</Text>}
+              {calendarStatus.connected ? (
+                <>
+                  <TouchableOpacity accessibilityRole="button" disabled={calendarBusy} onPress={() => void connectCalendar()} style={[styles.logoutButton, { borderColor: colors.primary, marginHorizontal: 0 }]}>
+                    <Text style={{ color: colors.primary, fontWeight: '700' }}>{calendarBusy ? 'Connecting…' : 'Reconnect Google Calendar'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" disabled={calendarBusy} onPress={() => void retryCalendarSyncs()} style={[styles.logoutButton, { borderColor: colors.primary, marginHorizontal: 0 }]}>
+                    <Text style={{ color: colors.primary, fontWeight: '700' }}>{calendarBusy ? 'Working…' : 'Retry pending syncs'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" disabled={calendarBusy} onPress={disconnectCalendar} style={[styles.logoutButton, { borderColor: colors.track, marginHorizontal: 0 }]}>
+                    <Text style={{ color: colors.text, fontWeight: '700' }}>{calendarBusy ? 'Disconnecting…' : 'Disconnect Google Calendar'}</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <TouchableOpacity accessibilityRole="button" disabled={calendarBusy || calendarLoading} onPress={() => void connectCalendar()} style={[styles.primaryButton, styles.fullWidthButton, { backgroundColor: colors.primary, opacity: calendarBusy || calendarLoading ? 0.6 : 1 }]}>
+                  <Text style={[styles.primaryButtonText, { color: colors.lime }]}>{calendarBusy ? 'Connecting…' : 'Connect Google Calendar'}</Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             <View style={styles.sectionHeader}>

@@ -45,6 +45,7 @@ export interface LeaderboardViewModelOptions {
   currentUserName?: string;
   currentUserUsername?: string;
   currentUserInitials?: string;
+  currentUserAvatarUrl?: string | null;
   friends?: LeaderboardFriendProfile[];
 }
 
@@ -101,6 +102,7 @@ export default function useLeaderboardViewModel({
   currentUserName,
   currentUserUsername,
   currentUserInitials,
+  currentUserAvatarUrl,
   friends,
 }: LeaderboardViewModelOptions = {}) {
   const [period, setPeriod] = useState<RankingPeriod>('Weekly');
@@ -166,10 +168,11 @@ export default function useLeaderboardViewModel({
               username:
                 normalizeUsername(currentUserUsername) || user.username,
               initials: currentUserInitials?.trim() || user.initials,
+              avatar: currentUserAvatarUrl ? { uri: currentUserAvatarUrl } : undefined,
             }
           : user,
       ),
-    [currentUserName, currentUserUsername, currentUserInitials],
+    [currentUserName, currentUserUsername, currentUserInitials, currentUserAvatarUrl],
   );
 
   const currentUserData = resolvedLeaderboardUsers.find(

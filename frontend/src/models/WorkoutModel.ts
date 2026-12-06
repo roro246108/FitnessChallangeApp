@@ -8,6 +8,7 @@ export interface Workout {
   type: WorkoutType;
   duration: number;
   date: string;
+  startTime: string | null;
   notes: string;
   effort: EffortLevel;
   calories: number;
@@ -35,6 +36,13 @@ export const WORKOUT_TYPES: WorkoutTypeOption[] = [
   { id: 'Cardio', label: 'Cardio', icon: '❤️', caloriesPerMinute: 9 },
   { id: 'Yoga', label: 'Yoga', icon: '🧘', caloriesPerMinute: 3 },
 ];
+
+export const WORKOUT_IMAGE_PATHS: Record<WorkoutType, string> = {
+  Running: 'running.jpg',
+  Strength: 'Strength.jpg',
+  Cardio: 'Cardio.jpg',
+  Yoga: 'Yoga.jpg',
+};
 
 export const EFFORT_LEVELS: EffortLevelOption[] = [
   { id: 'Easy', label: 'Easy', multiplier: 0.8, color: '#CDFF7E' },
