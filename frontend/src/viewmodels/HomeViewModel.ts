@@ -1,10 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import type { ActivityData, Challenge } from '../models/ActivityModel';
 import { getTodayDate, type Workout } from '../models/WorkoutModel';
 import { challengeRepository } from '../repositories/challengeRepository';
 import { workoutRepository } from '../repositories/workoutRepository';
 import { calendarRepository } from '../repositories/calendarRepository';
 import type { CalendarEvent } from '../models/CalendarEventModel';
+import { getStepSyncDays, toDateKey } from '../models/ActivityTrackingModel';
+import { stepService } from '../services/tracking/stepService';
+
+export type StepStatus = 'loading' | 'ready' | 'denied' | 'unavailable' | 'error';
+
+const STEP_NOTES: Record<StepStatus, string> = {
+  loading: "Reading today's steps from your iPhone…",
+  ready: "Today's steps from your iPhone's Motion & Fitness data.",
+  denied: 'Allow Motion & Fitness for Expo Go in your iPhone settings so MoveWell can count your steps.',
+  unavailable: 'Step counts are only available on an iPhone with Motion & Fitness.',
+  error: 'Steps could not be read from this iPhone. Try again later.',
+};
 
 function workoutStreak(workouts: Workout[], today: string): number {
   const activeDates = new Set(workouts.map((workout) => workout.date));
@@ -18,7 +31,7 @@ function workoutStreak(workouts: Workout[], today: string): number {
   return count;
 }
 
-function dashboardActivity(workouts: Workout[]): ActivityData {
+function dashboardActivity(workouts: Workout[], steps: number): ActivityData {
   const today = getTodayDate();
   const todayWorkouts = workouts.filter((workout) => workout.date === today);
   const weekStart = new Date(`${today}T12:00:00`);
@@ -27,8 +40,8 @@ function dashboardActivity(workouts: Workout[]): ActivityData {
   const weeklyWorkouts = workouts.filter((workout) => workout.date >= weekStartKey && workout.date <= today).length;
 
   return {
-    // Step counts are not stored by this app and device tracking is outside this task.
-    steps: 0,
+    // Today's iPhone step count (0 while it is unavailable; the screen shows that state).
+    steps,
     stepsGoal: 10000,
     calories: todayWorkouts.reduce((total, workout) => total + workout.calories, 0),
     caloriesGoal: 500,
@@ -52,9 +65,15 @@ export default function useHomeViewModel() {
   const [calendarState, setCalendarState] = useState<'loading' | 'ready' | 'disconnected' | 'error'>('loading');
   const [calendarError, setCalendarError] = useState('');
   const requestLock = useRef(false);
+  const [stepStatus, setStepStatus] = useState<StepStatus>(stepService.isSupported ? 'loading' : 'unavailable');
+  // Today's total when it was last read, plus the steps counted live since then.
+  const [stepBase, setStepBase] = useState<{ day: string; steps: number } | null>(null);
+  const [liveSteps, setLiveSteps] = useState(0);
+  const stepLock = useRef(false);
 
   const activeScreen = history[history.length - 1];
-  const activity = useMemo(() => dashboardActivity(workouts), [workouts]);
+  const todaySteps = stepStatus === 'ready' && stepBase ? stepBase.steps + liveSteps : 0;
+  const activity = useMemo(() => dashboardActivity(workouts, todaySteps), [workouts, todaySteps]);
   const activeChallenges = useMemo(() => challenges, [challenges]);
   const achievements = useMemo(() => [], []);
 
@@ -137,6 +156,52 @@ export default function useHomeViewModel() {
     return () => clearTimeout(timer);
   }, [activeScreen, refresh]);
 
+  // Reads today's step total (local midnight until now) from the iPhone.
+  const refreshSteps = useCallback(async (): Promise<void> => {
+    if (!stepService.isSupported) { setStepStatus('unavailable'); return; }
+    if (stepLock.current) return;
+    stepLock.current = true;
+    try {
+      const access = await stepService.requestAccess();
+      if (access !== 'granted') { setStepBase(null); setStepStatus(access); return; }
+      const [today] = await stepService.readDays(getStepSyncDays(new Date()).slice(-1));
+      if (!today) { setStepBase(null); setStepStatus('error'); return; }
+      setLiveSteps(0);
+      setStepBase(today);
+      setStepStatus('ready');
+    } catch {
+      setStepBase(null); setStepStatus('error');
+    } finally {
+      stepLock.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeScreen !== 'Home') return undefined;
+    const timer = setTimeout(() => { void refreshSteps(); }, 0);
+    return () => clearTimeout(timer);
+  }, [activeScreen, refreshSteps]);
+
+  // Reads the steps again when MoveWell comes back to the foreground on Home.
+  useEffect(() => {
+    if (activeScreen !== 'Home') return undefined;
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshSteps();
+    });
+    return () => subscription.remove();
+  }, [activeScreen, refreshSteps]);
+
+  // One live step watcher while Home is shown. It restarts after each read, so
+  // its count is added to a fresh total. After midnight the total is read again.
+  useEffect(() => {
+    if (activeScreen !== 'Home' || !stepBase) return undefined;
+    const subscription = stepService.watch((sinceStart) => {
+      if (toDateKey(new Date()) !== stepBase.day) { void refreshSteps(); return; }
+      setLiveSteps(sinceStart);
+    });
+    return () => subscription?.remove();
+  }, [activeScreen, stepBase, refreshSteps]);
+
   useEffect(() => {
     if (activeScreen !== 'Home') return undefined;
     const timer = setTimeout(() => { void refreshUpcomingEvents(); }, 0);
@@ -152,5 +217,5 @@ export default function useHomeViewModel() {
   const goHome = (): void => setHistory(['Home']);
   const goBack = (): void => setHistory((current) => current.length > 1 ? current.slice(0, -1) : ['Home']);
 
-  return { darkMode, toggleTheme, activeScreen, navigateTo, goHome, goBack, activity, challenges, activeChallenges, achievements, isLoading, error, refresh, upcomingEvents, calendarState, calendarError, refreshUpcomingEvents };
+  return { darkMode, toggleTheme, activeScreen, navigateTo, goHome, goBack, activity, challenges, activeChallenges, achievements, isLoading, error, refresh, upcomingEvents, calendarState, calendarError, refreshUpcomingEvents, stepStatus, stepNote: STEP_NOTES[stepStatus], refreshSteps };
 }

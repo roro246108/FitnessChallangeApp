@@ -38,19 +38,21 @@ export default function HomeScreen({
     { icon: '👥', title: 'Friends', screen: 'Friends' },
   ];
 
+  const stepsAvailable = vm.stepStatus === 'ready';
+
   const progressItems = [
     {
       icon: '👟',
       label: 'Steps',
-      value: vm.activity.steps,
+      value: stepsAvailable ? vm.activity.steps.toLocaleString() : '—',
       goal: vm.activity.stepsGoal.toLocaleString(),
-      progress: (vm.activity.steps / vm.activity.stepsGoal) * 100,
+      progress: stepsAvailable ? (vm.activity.steps / vm.activity.stepsGoal) * 100 : 0,
       color: colors.primary,
     },
     {
       icon: '◷',
       label: 'Workout Time',
-      value: vm.activity.workoutMinutes,
+      value: vm.activity.workoutMinutes.toLocaleString(),
       goal: `${vm.activity.workoutGoal} mins`,
       progress:
         (vm.activity.workoutMinutes / vm.activity.workoutGoal) * 100,
@@ -59,7 +61,7 @@ export default function HomeScreen({
     {
       icon: '🔥',
       label: 'Calories',
-      value: vm.activity.calories,
+      value: vm.activity.calories.toLocaleString(),
       goal: `${vm.activity.caloriesGoal} kcal`,
       progress:
         (vm.activity.calories / vm.activity.caloriesGoal) * 100,
@@ -91,9 +93,9 @@ export default function HomeScreen({
 
         </View>
 
-        <ActivitySummary activity={vm.activity} colors={colors} />
+        <ActivitySummary activity={vm.activity} colors={colors} stepsAvailable={stepsAvailable} />
         <Text style={[styles.dataNote, { color: colors.muted }]}>
-          Step counts are unavailable because this app does not store step data.
+          {vm.stepNote}
         </Text>
 
         {vm.error ? (
@@ -224,7 +226,7 @@ export default function HomeScreen({
                   {item.icon} {item.label}
                 </Text>
                 <Text style={[styles.progressValue, { color: colors.text }]}>
-                  {item.value.toLocaleString()}
+                  {item.value}
                 </Text>
                 <Text style={[styles.progressGoal, { color: colors.muted }]}>
                   / {item.goal}

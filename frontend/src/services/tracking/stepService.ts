@@ -46,4 +46,20 @@ export const stepService = {
 
     return results;
   },
+
+  // Steps taken since the watch started, reported as they happen. Call
+  // remove() on the result to stop. Null where steps cannot be read.
+  watch(onSteps: (stepsSinceStart: number) => void): { remove: () => void } | null {
+    if (Platform.OS !== 'ios') {
+      return null;
+    }
+
+    try {
+      return Pedometer.watchStepCount(({ steps }) => {
+        onSteps(Math.max(0, Math.round(steps)));
+      });
+    } catch {
+      return null;
+    }
+  },
 };
