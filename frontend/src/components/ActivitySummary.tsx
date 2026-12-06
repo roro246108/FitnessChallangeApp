@@ -12,6 +12,8 @@ import type { Colors } from '../theme/Color';
 interface ActivitySummaryProps {
   activity: ActivityData;
   colors: Colors;
+  // False when the phone's step count cannot be read: no number is shown.
+  stepsAvailable?: boolean;
 }
 
 const RING_SIZE = 140;
@@ -22,14 +24,19 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 export default function ActivitySummary({
   activity,
   colors,
+  stepsAvailable = true,
 }: ActivitySummaryProps) {
   const progress =
-    activity.stepsGoal > 0
+    stepsAvailable && activity.stepsGoal > 0
       ? Math.min(1, Math.max(0, activity.steps / activity.stepsGoal))
       : 0;
 
   const progressLength = CIRCUMFERENCE * progress;
   const remainingLength = CIRCUMFERENCE - progressLength;
+  // 368 of 10,000 -> "3.68%"; at most two decimals, none when whole.
+  const percentText = stepsAvailable
+    ? `${Number((progress * 100).toFixed(2))}%`
+    : '—';
 
   return (
     <View
@@ -92,7 +99,7 @@ export default function ActivitySummary({
               numberOfLines={1}
               adjustsFontSizeToFit
             >
-              {activity.steps.toLocaleString()}
+              {stepsAvailable ? activity.steps.toLocaleString() : '—'}
             </Text>
 
             <Text style={[styles.stepsLabel, { color: colors.muted }]}>
@@ -157,7 +164,7 @@ export default function ActivitySummary({
           </Text>
 
           <Text style={[styles.goalPercent, { color: colors.lime }]}>
-            {Math.round(progress * 100)}%
+            {percentText}
           </Text>
         </View>
 
@@ -179,8 +186,9 @@ export default function ActivitySummary({
         </View>
 
         <Text style={[styles.goalCaption, { color: colors.muted }]}>
-          {activity.steps.toLocaleString()} of{' '}
-          {activity.stepsGoal.toLocaleString()} steps
+          {stepsAvailable
+            ? `${activity.steps.toLocaleString()} of ${activity.stepsGoal.toLocaleString()} steps`
+            : `Step count unavailable · goal ${activity.stepsGoal.toLocaleString()} steps`}
         </Text>
       </View>
     </View>

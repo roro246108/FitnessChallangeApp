@@ -1,5 +1,5 @@
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 
 import {
   View,
@@ -97,6 +97,7 @@ function AppContent() {
     currentUserName: profileVm.profile.fullName,
     currentUserUsername: profileVm.profile.username,
     currentUserInitials: profileVm.initials,
+    currentUserAvatarUrl: profileVm.avatarUrl,
     friends: friendsVm.friends,
   });
 
@@ -145,7 +146,7 @@ function AppContent() {
     vm: adminVm,
   };
 
-if (auth.isInitializing || auth.isRestoring) {
+if (auth.isRestoring) {
   return (
     <View
       style={[
@@ -460,6 +461,7 @@ if (auth.isInitializing || auth.isRestoring) {
       vm={vm}
       colors={colors}
       firstName={firstName}
+      onOpenChallenge={setSelectedChallengeId}
     />
   );
 }

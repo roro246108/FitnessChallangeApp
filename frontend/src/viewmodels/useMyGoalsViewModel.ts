@@ -1,7 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { goalRepository, type GoalCategory as StoredGoalCategory, type StoredGoal } from '../repositories/goalRepository';
+import {
+  goalRepository,
+  type GoalCategory as StoredGoalCategory,
+  type GoalPeriod,
+  type StoredGoal,
+} from '../repositories/goalRepository';
+
 import { validateGoalInput } from '../domain/phase2';
-import { CATEGORY_UNIT, GOAL_CATEGORIES, GOAL_FILTERS, GOAL_RANGES, MANUAL_PROGRESS_AMOUNT, getGoalDateState, isValidGoalDateRange, type GoalDateState, type GoalFilter, type GoalPeriod, type NewGoalInput } from '../domain/goals';
+
+import {
+  CATEGORY_UNIT,
+  GOAL_CATEGORIES,
+  GOAL_FILTERS,
+  GOAL_RANGES,
+  MANUAL_PROGRESS_AMOUNT,
+  getGoalDateState,
+  isValidGoalDateRange,
+  type GoalDateState,
+  type GoalFilter,
+  type NewGoalInput,
+} from '../domain/goals';
+
+import { calendarRepository } from '../repositories/calendarRepository';
+
+import {
+  buildLocalTimeRange,
+  getDeviceTimeZone,
+  type CalendarSyncRecord,
+} from '../models/CalendarEventModel';
+
+import type { CalendarEditorValues } from '../components/CalendarEventEditor';
+
+import { imageRepository } from '../repositories/imageRepository';
 
 export type GoalRange = GoalPeriod;
 export type GoalCategory = StoredGoalCategory;
@@ -23,6 +53,7 @@ function datesFor(period: GoalRange) {
 const dateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 export default function useMyGoalsViewModel() {
+  const goalImageUrls = useMemo(() => imageRepository.getGoalImageUrls(), []);
   const [range, setRange] = useState<GoalRange>('Day');
   const [filter, setFilter] = useState<GoalFilter>('All');
   const [goals, setGoals] = useState<Goal[]>([]);
@@ -37,15 +68,23 @@ export default function useMyGoalsViewModel() {
   const [formVisible, setFormVisible] = useState(false);
   const [editing, setEditing] = useState<Goal | null>(null);
   const [celebrate, setCelebrate] = useState<Goal | null>(null);
+  const [calendarRecords, setCalendarRecords] = useState<Record<string, CalendarSyncRecord | null>>({});
+  const [calendarErrors, setCalendarErrors] = useState<Record<string, string>>({});
+  const [calendarBusyIds, setCalendarBusyIds] = useState<Record<string, boolean>>({});
+
+  const loadCalendarRecords = useCallback(async (items: Goal[]) => {
+    const results = await Promise.allSettled(items.map((goal) => calendarRepository.getSyncRecord('goal', goal.id)));
+    setCalendarRecords(Object.fromEntries(results.map((result, index) => [items[index].id, result.status === 'fulfilled' ? result.value : null])));
+  }, []);
 
   useEffect(() => {
     let active = true;
     goalRepository.getAll().then((stored) => {
-      if (active) setGoals(stored);
+      if (active) { setGoals(stored); void loadCalendarRecords(stored); }
     }).catch((e: unknown) => { if (active) setError(friendly(e)); })
       .finally(() => { if (active) { setLoaded(true); setLoading(false); } });
     return () => { active = false; };
-  }, []);
+  }, [loadCalendarRecords]);
 
   useEffect(() => {
     const timer = setInterval(() => setToday(dateKey(new Date())), 60_000);
@@ -78,7 +117,52 @@ export default function useMyGoalsViewModel() {
   };
   const deleteGoal = async (id: string) => {
     if (!goals.some((g) => g.id === id)) { setError('Goal not found.'); return; }
-    if (await runOperation(async () => { await goalRepository.remove(id); setGoals((items) => items.filter((g) => g.id !== id)); })) setMessage('Goal deleted.');
+    if (await runOperation(async () => { await goalRepository.remove(id); setGoals((items) => items.filter((g) => g.id !== id)); })) {
+      setMessage('Goal deleted.');
+      if (calendarRecords[id] && calendarRecords[id]?.status !== 'deleted') {
+        try { await calendarRepository.deleteEvent('goal', id); setCalendarRecords((items) => ({ ...items, [id]: calendarRecords[id] ? { ...calendarRecords[id]!, operation: 'delete', status: 'deleted' } : null })); }
+        catch (cause) { setCalendarErrors((items) => ({ ...items, [id]: cause instanceof Error ? cause.message : 'Goal reminder could not be deleted.' })); }
+      }
+    }
+  };
+  const saveReminder = useCallback(async (goal: Goal, values: CalendarEditorValues) => {
+    if (calendarBusyIds[goal.id]) return false;
+    setCalendarBusyIds((items) => ({ ...items, [goal.id]: true })); setCalendarErrors((items) => ({ ...items, [goal.id]: '' }));
+    try {
+      const range = buildLocalTimeRange(values.date, values.startTime, values.durationMinutes);
+      await calendarRepository.upsertEvent({ sourceType: 'goal', sourceId: goal.id, title: values.title.trim(), description: values.description.trim(), ...range, timeZone: getDeviceTimeZone() });
+      const record = await calendarRepository.getSyncRecord('goal', goal.id);
+      setCalendarRecords((items) => ({ ...items, [goal.id]: record }));
+      return true;
+    } catch (cause) {
+      setCalendarErrors((items) => ({ ...items, [goal.id]: cause instanceof Error ? cause.message : 'Goal reminder could not be synchronized.' }));
+      try { const record = await calendarRepository.getSyncRecord('goal', goal.id); setCalendarRecords((items) => ({ ...items, [goal.id]: record })); } catch { /* retain last known status */ }
+      return false;
+    } finally { setCalendarBusyIds((items) => ({ ...items, [goal.id]: false })); }
+  }, [calendarBusyIds]);
+  const deleteReminder = useCallback(async (goalId: string) => {
+    if (calendarBusyIds[goalId]) return false;
+    setCalendarBusyIds((items) => ({ ...items, [goalId]: true })); setCalendarErrors((items) => ({ ...items, [goalId]: '' }));
+    try {
+      await calendarRepository.deleteEvent('goal', goalId);
+      const record = await calendarRepository.getSyncRecord('goal', goalId);
+      setCalendarRecords((items) => ({ ...items, [goalId]: record }));
+      return true;
+    } catch (cause) { setCalendarErrors((items) => ({ ...items, [goalId]: cause instanceof Error ? cause.message : 'Goal reminder could not be deleted.' })); return false; }
+    finally { setCalendarBusyIds((items) => ({ ...items, [goalId]: false })); }
+  }, [calendarBusyIds]);
+  const retryReminder = useCallback(async (goalId: string) => {
+    if (calendarBusyIds[goalId]) return false;
+    setCalendarBusyIds((items) => ({ ...items, [goalId]: true })); setCalendarErrors((items) => ({ ...items, [goalId]: '' }));
+    try { await calendarRepository.retrySync('goal', goalId); const record = await calendarRepository.getSyncRecord('goal', goalId); setCalendarRecords((items) => ({ ...items, [goalId]: record })); return true; }
+    catch (cause) { setCalendarErrors((items) => ({ ...items, [goalId]: cause instanceof Error ? cause.message : 'Goal reminder sync could not be retried.' })); return false; }
+    finally { setCalendarBusyIds((items) => ({ ...items, [goalId]: false })); }
+  }, [calendarBusyIds]);
+  const validate = (input: NewGoalInput) => {
+    if (!input.title.trim() || input.title.trim().length < 2) return 'Give your goal a name (at least 2 characters).';
+    if (!GOAL_CATEGORIES.includes(input.category) || !GOAL_RANGES.includes(input.period)) return 'Choose a valid goal category and period.';
+    if (!Number.isFinite(input.target) || !Number.isInteger(input.target) || input.target <= 0) return 'Enter a whole target number greater than 0.';
+    return '';
   };
   const saveGoal = async (input: NewGoalInput) => {
     const invalid = validateGoalInput(input); if (invalid) { setError(invalid); return false; }
@@ -99,13 +183,41 @@ export default function useMyGoalsViewModel() {
   const refresh = useCallback(async () => {
     if (operationLock.current) return;
     setRefreshing(true); setError('');
-    try { setGoals(await goalRepository.getAll()); }
+    try { const stored = await goalRepository.getAll(); setGoals(stored); void loadCalendarRecords(stored); }
     catch (e) { setError(friendly(e)); }
     finally { setLoading(false); setRefreshing(false); }
-  }, []);
+  }, [loadCalendarRecords]);
   return {
-    range, setRange, filter, setFilter, visibleGoals, rangeGoalsCount: rangeGoals.length, completedCount, statusFor,
-    addProgress, deleteGoal, saveGoal, refresh, formVisible, editing, loaded, loading, refreshing, operationBusy, error, message,
+  range,
+    setRange,
+    filter,
+    setFilter,
+    data,
+    percent,
+    visibleGoals,
+    goalImageUrls,
+    rangeGoalsCount: rangeGoals.length,
+    completedCount,
+    statusFor,
+    addProgress,
+    toggleComplete,
+    deleteGoal,
+    saveGoal,
+    refresh,
+    formVisible,
+    editing,
+    loaded,
+    loading,
+    refreshing,
+    operationBusy,
+    error,
+    message,
+    calendarRecords,
+    calendarErrors,
+    calendarBusyIds,
+    saveReminder,
+    deleteReminder,
+    retryReminder,
     dismissFeedback: () => { setError(''); setMessage(''); },
     openForm: () => { setError(''); setEditing(null); setFormVisible(true); },
     openEdit: (goal: Goal) => { setError(''); setEditing(goal); setFormVisible(true); },

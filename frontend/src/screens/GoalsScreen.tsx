@@ -22,6 +22,7 @@ import CelebrationModal from '../components/CelebrationModal';
 import GoalItem from '../components/GoalItem';
 import NewGoalModal from '../components/NewGoalModal';
 import CalendarEventCard from '../components/CalendarEventCard';
+import CalendarEventEditor, { type CalendarEditorValues } from '../components/CalendarEventEditor';
 
 import { INK } from '../data/goalMeta';
 
@@ -40,8 +41,27 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
   const { colors, isDark } = useTheme();
   const styles = useMemo(() => makeStyles(colors), [colors]);
   const vm = useMyGoalsViewModel();
+  const [stepsImageFailed, setStepsImageFailed] = useState(false);
 
   const [pendingDelete, setPendingDelete] = useState<Goal | null>(null);
+  const [reminderGoal, setReminderGoal] = useState<Goal | null>(null);
+
+  const { data } = vm;
+
+  const reminderInitial = useMemo<CalendarEditorValues>(() => {
+    if (!reminderGoal) return { title: '', description: '', date: '', startTime: '09:00', durationMinutes: 30 };
+    const record = vm.calendarRecords[reminderGoal.id];
+    const event = record?.status !== 'deleted' ? record?.event : null;
+    const start = event?.startDateTime;
+    const end = event?.endDateTime;
+    const durationMinutes = start && end ? Math.max(1, Math.round((Date.parse(end) - Date.parse(start)) / 60000)) : 30;
+    const current = new Date();
+    const today = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, '0')}-${String(current.getDate()).padStart(2, '0')}`;
+    return { title: event?.title ?? `${reminderGoal.title} reminder`, description: event?.description ?? `${reminderGoal.category} goal · target ${reminderGoal.target} ${reminderGoal.unit}`, date: start?.slice(0, 10) ?? reminderGoal.endDate ?? today, startTime: start?.slice(11, 16) ?? '09:00', durationMinutes };
+  }, [reminderGoal, vm.calendarRecords]);
+
+  const maxBar = Math.max(...data.chart.values, data.chart.goalLine);
+  const CHART_H = 120;
 
   const completionPercentage =
     vm.rangeGoalsCount > 0
@@ -124,11 +144,206 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
           })}
         </View>
 
-        <View style={[styles.card, { backgroundColor: colors.card }]}>
-          <Text style={styles.cardTitle}>Activity tracking unavailable</Text>
-          <Text style={styles.mutedSmall}>
-            Steps, calories, workouts, activity history, and streaks are not connected to a device health service. Connect and configure a supported health API before displaying measured activity here.
-          </Text>
+      {/* Steps summary */}
+<View
+  style={[
+    styles.stepsCard,
+    { backgroundColor: colors.card },
+  ]}
+>
+  <ProgressRing percent={vm.percent} />
+
+  <View style={styles.stepsInfo}>
+    <Text style={styles.muted}>{data.periodLabel}</Text>
+
+    <Text style={styles.stepsBig}>
+      {data.steps.current.toLocaleString('en-US')}
+    </Text>
+
+    <Text style={styles.mutedSmall}>
+      of {data.steps.goal.toLocaleString('en-US')} steps
+    </Text>
+
+    <View
+      style={[
+        styles.changePill,
+        { backgroundColor: colors.lime },
+      ]}
+    >
+      <Text style={styles.changeText}>
+        ▲ {data.change}% {data.compareLabel}
+      </Text>
+    </View>
+  </View>
+
+  {vm.goalImageUrls.Steps && !stepsImageFailed ? (
+    <Image
+      source={{ uri: vm.goalImageUrls.Steps }}
+      style={styles.stepsHeroImage}
+      resizeMode="cover"
+      accessibilityLabel="Running shoes"
+      onError={() => setStepsImageFailed(true)}
+    />
+  ) : (
+    <View
+      style={[
+        styles.stepsHeroImage,
+        {
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: colors.track,
+        },
+      ]}
+    >
+      <Feather name="activity" size={28} color={colors.primary} />
+    </View>
+  )}
+
+  <View style={styles.stepsRemainingBadge}>
+    <Feather name="target" size={20} color="#FFFFFF" />
+
+    <View style={{ flex: 1 }}>
+      <Text style={styles.remainingBig}>
+        {Math.max(data.steps.goal - data.steps.current, 0)
+          .toLocaleString('en-US')}
+      </Text>
+      <Text style={styles.remainingLabel}>steps to go</Text>
+    </View>
+  </View>
+</View>
+
+{/* Statistics */}
+<View style={styles.statsRow}>
+  {data.stats.map((stat) => (
+    <View key={stat.label} style={styles.statTile}>
+      <Text style={styles.statIcon}>{stat.icon}</Text>
+      <Text style={styles.statValue}>{stat.value}</Text>
+      <Text style={styles.statLabel}>{stat.label}</Text>
+    </View>
+  ))}
+</View>
+
+{/* Activity chart */}
+<View
+  style={[
+    styles.card,
+    { backgroundColor: colors.card },
+  ]}
+>
+  <View style={styles.cardHeader}>
+    <Text style={styles.cardTitle}>Activity</Text>
+    <Text style={styles.mutedSmall}>{data.chart.unitLabel}</Text>
+  </View>
+
+  <View style={[styles.chart, { height: CHART_H }]}>
+    <View
+      style={[
+        styles.goalLine,
+        {
+          bottom: (data.chart.goalLine / maxBar) * CHART_H,
+          borderColor: colors.lime,
+        },
+      ]}
+    />
+
+    {data.chart.values.map((value, index) => {
+      const reached = value >= data.chart.goalLine;
+
+      return (
+        <View key={data.chart.labels[index]} style={styles.barCol}>
+          <View
+            style={[
+              styles.bar,
+              {
+                height: Math.max((value / maxBar) * CHART_H, 4),
+                backgroundColor: reached ? colors.lime : colors.primary,
+              },
+            ]}
+          />
+        </View>
+      );
+    })}
+  </View>
+
+  <View style={styles.chartLabels}>
+    {data.chart.labels.map((label) => (
+      <Text
+        key={label}
+        style={[styles.barLabel, { color: colors.muted }]}
+      >
+        {label}
+      </Text>
+    ))}
+  </View>
+
+  <View style={styles.chartLegend}>
+    <View style={styles.legendItem}>
+      <View style={[styles.legendDot, { backgroundColor: colors.lime }]} />
+      <Text style={styles.mutedSmall}>Goal reached</Text>
+    </View>
+
+    <View style={styles.legendItem}>
+      <View
+        style={[styles.legendDot, { backgroundColor: colors.primary }]}
+      />
+      <Text style={styles.mutedSmall}>Below goal</Text>
+    </View>
+  </View>
+</View>
+
+{/* Streak */}
+<View
+  style={[
+    styles.streakCard,
+    { backgroundColor: colors.primary },
+  ]}
+>
+  <View style={styles.streakTop}>
+    <View style={styles.streakHeading}>
+      <Text style={styles.streakEmoji}>🔥</Text>
+
+      <View>
+        <Text style={styles.streakBig}>
+          {STREAK.days} day streak
+        </Text>
+        <Text style={styles.streakSub}>
+          Best streak: {STREAK.best} days
+        </Text>
+      </View>
+    </View>
+
+    <TouchableOpacity
+      style={styles.calendarButton}
+      onPress={() => onNavigate?.('Activity History')}
+      activeOpacity={0.8}
+    >
+      <Feather name="calendar" size={15} color="#FFFFFF" />
+      <Text style={styles.calendarButtonText}>View calendar</Text>
+      <Feather name="chevron-right" size={16} color="#FFFFFF" />
+    </TouchableOpacity>
+  </View>
+
+  <View style={styles.streakDots}>
+    {STREAK.last7.map((done, index) => (
+      <View key={index} style={styles.dotCol}>
+        <View
+          style={[
+            styles.dot,
+            {
+              backgroundColor: done
+                ? colors.lime
+                : 'rgba(255,255,255,0.25)',
+            },
+          ]}
+        >
+          {done && <Feather name="check" size={15} color={INK} />}
+        </View>
+
+        <Text style={styles.dotLabel}>{STREAK.dayLabels[index]}</Text>
+      </View>
+    ))}
+  </View>
+</View>
         </View>
         {/* Today's goals header */}
         <View style={styles.sectionHeader}>
@@ -211,16 +426,75 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
         {vm.visibleGoals.length > 0 ? (
           vm.visibleGoals.map((goal) => (
             <View key={goal.id}>
-            <GoalItem
-              goal={goal}
-              dateState={vm.statusFor(goal)}
-              colors={colors}
-              disabled={vm.operationBusy}
-              onAdd={() => vm.addProgress(goal.id)}
-              onEdit={() => vm.openEdit(goal)}
-              onDelete={() => setPendingDelete(goal)}
-            />
-            <CalendarEventCard sourceType="goal" sourceId={goal.id} title={goal.title} />
+       <GoalItem
+  goal={goal}
+  dateState={vm.statusFor(goal)}
+  imageUrl={vm.goalImageUrls[goal.category]}
+  colors={colors}
+  disabled={vm.operationBusy}
+  onAdd={() => vm.addProgress(goal.id)}
+  onToggle={() => vm.toggleComplete(goal.id)}
+  onEdit={() => vm.openEdit(goal)}
+  onDelete={() => setPendingDelete(goal)}
+/>
+
+<CalendarEventCard
+  sourceType="goal"
+  sourceId={goal.id}
+  title={goal.title}
+/>
+
+<View
+  style={{
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: -5,
+    marginBottom: 14,
+    paddingHorizontal: 5,
+  }}
+>
+  <Text
+    style={{
+      color: vm.calendarErrors[goal.id] ? '#D94A4A' : colors.muted,
+      fontSize: 11,
+      flex: 1,
+    }}
+  >
+    {vm.calendarErrors[goal.id] ||
+      (vm.calendarRecords[goal.id] &&
+      vm.calendarRecords[goal.id]?.status !== 'deleted'
+        ? `Reminder: ${vm.calendarRecords[goal.id]?.status}`
+        : 'No calendar reminder')}
+  </Text>
+
+  {vm.calendarRecords[goal.id]?.status === 'failed' ||
+  vm.calendarRecords[goal.id]?.status === 'pending' ? (
+    <TouchableOpacity
+      disabled={vm.calendarBusyIds[goal.id]}
+      onPress={() => void vm.retryReminder(goal.id)}
+    >
+      <Text style={{ color: colors.primary, fontWeight: '800' }}>
+        Retry
+      </Text>
+    </TouchableOpacity>
+  ) : null}
+
+  <TouchableOpacity onPress={() => setReminderGoal(goal)}>
+    <Text
+      style={{
+        color: colors.primary,
+        fontWeight: '800',
+        marginLeft: 12,
+      }}
+    >
+      {vm.calendarRecords[goal.id] &&
+      vm.calendarRecords[goal.id]?.status !== 'deleted'
+        ? 'Edit reminder'
+        : 'Add reminder'}
+    </Text>
+  </TouchableOpacity>
+</View>
             </View>
           ))
         ) : vm.loaded && !vm.error ? (
@@ -427,6 +701,18 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
         goal={vm.celebrate}
         onClose={vm.dismissCelebrate}
       />
+      {reminderGoal ? (
+        <CalendarEventEditor
+          visible
+          colors={colors}
+          initial={reminderInitial}
+          saving={vm.calendarBusyIds[reminderGoal.id]}
+          status={vm.calendarErrors[reminderGoal.id] || (vm.calendarRecords[reminderGoal.id] ? `Current status: ${vm.calendarRecords[reminderGoal.id]?.status}` : undefined)}
+          onClose={() => setReminderGoal(null)}
+          onSave={(values) => { void vm.saveReminder(reminderGoal, values).then((saved) => { if (saved) setReminderGoal(null); }); }}
+          onDelete={vm.calendarRecords[reminderGoal.id] && vm.calendarRecords[reminderGoal.id]?.status !== 'deleted' ? () => { void vm.deleteReminder(reminderGoal.id).then((deleted) => { if (deleted) setReminderGoal(null); }); } : undefined}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

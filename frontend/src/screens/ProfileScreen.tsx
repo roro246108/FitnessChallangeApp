@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
+  Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -11,7 +14,10 @@ import {
   View,
   type ImageSourcePropType,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 
 import BrandHeader from '../components/BrandHeader';
@@ -23,6 +29,7 @@ import type {
 } from '../models/LeaderboardModel';
 import type { ProfileTextField } from '../models/ProfileModel';
 import type { Colors } from '../theme/Color';
+import { calendarRepository } from '../repositories/calendarRepository';
 import type { AuthResult } from '../viewmodels/AuthViewModel';
 import useProfileViewModel, {
   type FeedbackMessage,
@@ -95,6 +102,8 @@ interface ProfileAvatarProps {
   name: string;
   color: string;
   borderColor: string;
+  // Called when a photo is tapped. Initials alone cannot be tapped.
+  onOpenPhoto: () => void;
 }
 
 function ProfileAvatar({
@@ -103,14 +112,20 @@ function ProfileAvatar({
   name,
   color,
   borderColor,
+  onOpenPhoto,
 }: ProfileAvatarProps) {
   const [failed, setFailed] = useState(false);
   const showPhoto = Boolean(avatar) && !failed;
 
   return (
-    <View
+    <TouchableOpacity
       accessible
+      accessibilityRole={showPhoto ? 'imagebutton' : 'image'}
       accessibilityLabel={`${name} ${showPhoto ? 'profile photo' : 'avatar'}`}
+      accessibilityHint={showPhoto ? 'Opens the photo full screen' : undefined}
+      activeOpacity={0.85}
+      disabled={!showPhoto}
+      onPress={onOpenPhoto}
       style={[
         styles.avatar,
         { backgroundColor: color, borderColor },
@@ -126,7 +141,71 @@ function ProfileAvatar({
       ) : (
         <Text style={styles.avatarText}>{initials}</Text>
       )}
-    </View>
+    </TouchableOpacity>
+  );
+}
+
+interface PhotoViewerProps {
+  uri: string | null;
+  name: string;
+  onClose: () => void;
+}
+
+// The profile photo full screen on black, like social media apps. It only
+// shows the photo; nothing is saved or deleted here.
+function PhotoViewer({ uri, name, onClose }: PhotoViewerProps) {
+  const insets = useSafeAreaInsets();
+  const [failed, setFailed] = useState(false);
+
+  return (
+    <Modal
+      visible={uri !== null}
+      animationType="fade"
+      transparent
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <StatusBar style="light" />
+      <View
+        accessibilityViewIsModal
+        style={[
+          styles.viewer,
+          { paddingTop: insets.top, paddingBottom: insets.bottom },
+        ]}
+      >
+        <View style={styles.viewerHeader}>
+          <Text numberOfLines={1} style={styles.viewerName}>
+            {name}
+          </Text>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel="Close photo"
+            activeOpacity={0.75}
+            hitSlop={12}
+            onPress={onClose}
+            style={styles.viewerClose}
+          >
+            <Text style={styles.viewerCloseText}>✕</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.viewerBody}>
+          {uri && !failed ? (
+            <Image
+              accessibilityLabel={`${name} profile photo, full screen`}
+              source={{ uri }}
+              resizeMode="contain"
+              style={styles.viewerImage}
+              onError={() => setFailed(true)}
+            />
+          ) : (
+            <Text style={styles.viewerError}>
+              This photo could not be loaded.
+            </Text>
+          )}
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -141,6 +220,10 @@ export default function ProfileScreen({
 }: ProfileScreenProps) {
   const [logoutMessage, setLogoutMessage] = useState('');
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [calendarStatus, setCalendarStatus] = useState<{ connected: boolean; email: string | null }>({ connected: false, email: null });
+  const [calendarLoading, setCalendarLoading] = useState(true);
+  const [calendarBusy, setCalendarBusy] = useState(false);
+  const [calendarMessage, setCalendarMessage] = useState('');
   const loadProfile = vm.loadProfile;
   const isReady = vm.status === 'ready';
   const { stats, level, fitnessGoals, activeChallenges, badges } = vm.activity;
@@ -160,6 +243,65 @@ export default function ProfileScreen({
   useEffect(() => {
     void loadProfile();
   }, [loadProfile]);
+
+  useEffect(() => {
+    let active = true;
+    calendarRepository.getConnectionStatus().then((status) => {
+      if (active) setCalendarStatus({ connected: status.connected, email: status.email });
+    }).catch((error: unknown) => {
+      if (active) setCalendarMessage(error instanceof Error ? error.message : 'Calendar connection status is unavailable.');
+    }).finally(() => { if (active) setCalendarLoading(false); });
+    return () => { active = false; };
+  }, []);
+
+  const refreshCalendarStatus = async () => {
+    const status = await calendarRepository.getConnectionStatus();
+    setCalendarStatus({ connected: status.connected, email: status.email });
+  };
+  const connectCalendar = async () => {
+    if (calendarBusy) return;
+    setCalendarBusy(true); setCalendarMessage('');
+    try {
+      await calendarRepository.connect();
+      await refreshCalendarStatus();
+      const retried = await calendarRepository.retryPendingSyncs();
+      setCalendarMessage(retried.failed ? `Google Calendar connected. ${retried.failed} pending item(s) still need retry.` : 'Google Calendar connected successfully.');
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      setCalendarMessage(code === 'cancelled' ? 'Google Calendar connection was cancelled.' : error instanceof Error ? error.message : 'Google Calendar could not be connected.');
+      void refreshCalendarStatus().catch(() => undefined);
+    } finally { setCalendarBusy(false); }
+  };
+  const performCalendarDisconnect = () => {
+    if (calendarBusy) return;
+    setCalendarBusy(true); setCalendarMessage('');
+    void calendarRepository.disconnect().then((result) => {
+      setCalendarStatus({ connected: false, email: null });
+      setCalendarMessage(result.revocationConfirmed ? 'Google Calendar disconnected. Existing events were kept.' : 'Disconnected locally. Google could not confirm token revocation; reconnect before syncing again.');
+    }).catch((error: unknown) => setCalendarMessage(error instanceof Error ? error.message : 'Google Calendar could not be disconnected.'))
+      .finally(() => setCalendarBusy(false));
+  };
+  const disconnectCalendar = () => {
+    const title = 'Disconnect Google Calendar?';
+    const message = 'Existing Google Calendar events will remain in your account. MoveWell will stop syncing until you reconnect.';
+    if (Platform.OS === 'web') {
+      if (typeof window !== 'undefined' && window.confirm(`${title}\n\n${message}`)) performCalendarDisconnect();
+      return;
+    }
+    Alert.alert(title, message, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Disconnect', style: 'destructive', onPress: performCalendarDisconnect },
+    ]);
+  };
+  const retryCalendarSyncs = async () => {
+    if (calendarBusy) return;
+    setCalendarBusy(true); setCalendarMessage('');
+    try {
+      const result = await calendarRepository.retryPendingSyncs();
+      setCalendarMessage(result.total ? `${result.succeeded} of ${result.total} pending calendar item(s) synced; ${result.failed} still need retry.` : 'There are no pending calendar syncs.');
+    } catch (error) { setCalendarMessage(error instanceof Error ? error.message : 'Pending calendar syncs could not be retried.'); }
+    finally { setCalendarBusy(false); }
+  };
 
   const goalAccentColors = [colors.primary, colors.lavender, colors.lime];
 
@@ -251,6 +393,42 @@ export default function ProfileScreen({
     </TouchableOpacity>
   );
 
+  // Buttons on the purple profile card.
+  const renderPhotoButton = (
+    label: string,
+    onPress: () => void,
+    primary: boolean,
+  ) => {
+    const busy = vm.photoStatus !== 'idle';
+
+    return (
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={label}
+        accessibilityState={{ disabled: busy, busy }}
+        activeOpacity={0.8}
+        disabled={busy}
+        onPress={onPress}
+        style={[
+          styles.photoButton,
+          primary
+            ? { backgroundColor: colors.lime, borderColor: colors.lime }
+            : styles.photoButtonOutline,
+          busy && styles.buttonDisabled,
+        ]}
+      >
+        <Text
+          style={[
+            styles.photoButtonText,
+            { color: primary ? '#171326' : '#FFFFFF' },
+          ]}
+        >
+          {label}
+        </Text>
+      </TouchableOpacity>
+    );
+  };
+
   const renderFeedback = (feedback: FeedbackMessage | null) => {
     if (!feedback) {
       return null;
@@ -286,6 +464,13 @@ export default function ProfileScreen({
       style={[styles.safe, { backgroundColor: colors.background }]}
     >
       <StatusBar style={darkMode ? 'light' : 'dark'} />
+
+      <PhotoViewer
+        key={vm.photoViewerUri ?? 'closed'}
+        uri={vm.photoViewerUri}
+        name={vm.profile.fullName}
+        onClose={vm.closePhotoViewer}
+      />
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -383,12 +568,17 @@ export default function ProfileScreen({
             <View style={[styles.heroCard, { backgroundColor: colors.primary }]}>
               <View style={styles.heroInfo}>
                 <ProfileAvatar
-                  key={vm.avatarUrl}
-                  avatar={vm.avatarUrl ? { uri: vm.avatarUrl } : undefined}
+                  key={vm.photoPreviewUri ?? vm.avatarUrl}
+                  avatar={
+                    vm.photoPreviewUri || vm.avatarUrl
+                      ? { uri: vm.photoPreviewUri ?? vm.avatarUrl ?? '' }
+                      : undefined
+                  }
                   initials={vm.initials}
                   name={vm.profile.fullName}
                   color={vm.avatarColor}
                   borderColor={colors.lime}
+                  onOpenPhoto={vm.openPhotoViewer}
                 />
 
                 <View style={styles.heroDetails}>
@@ -412,6 +602,56 @@ export default function ProfileScreen({
                     </Text>
                   </View>
                 </View>
+              </View>
+
+              <View style={styles.photoBlock}>
+                {vm.photoPreviewUri ? (
+                  <>
+                    <Text style={styles.photoHint}>
+                      Preview: this photo is not saved yet.
+                    </Text>
+                    <View style={styles.photoActions}>
+                      {renderPhotoButton('Cancel', vm.cancelPhoto, false)}
+                      {renderPhotoButton(
+                        vm.photoStatus === 'saving' ? 'Saving...' : 'Save photo',
+                        () => void vm.savePhoto(),
+                        true,
+                      )}
+                    </View>
+                  </>
+                ) : vm.isConfirmingPhotoRemoval ? (
+                  <>
+                    <Text style={styles.photoHint}>
+                      Remove your profile photo? Your initials will be shown
+                      instead.
+                    </Text>
+                    <View style={styles.photoActions}>
+                      {renderPhotoButton('Keep photo', vm.keepPhoto, false)}
+                      {renderPhotoButton(
+                        vm.photoStatus === 'removing' ? 'Removing...' : 'Remove',
+                        () => void vm.removePhoto(),
+                        true,
+                      )}
+                    </View>
+                  </>
+                ) : (
+                  <View style={styles.photoActions}>
+                    {renderPhotoButton(
+                      vm.photoStatus === 'picking'
+                        ? 'Opening...'
+                        : vm.avatarUrl
+                          ? 'Change photo'
+                          : 'Add photo',
+                      () => void vm.choosePhoto(),
+                      true,
+                    )}
+                    {vm.avatarUrl
+                      ? renderPhotoButton('Remove photo', vm.askToRemovePhoto, false)
+                      : null}
+                  </View>
+                )}
+
+                {renderFeedback(vm.photoFeedback)}
               </View>
 
               <View style={styles.levelProgressBlock}>
@@ -679,6 +919,41 @@ export default function ProfileScreen({
                   </Text>
                 </View>
               ))}
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionHeading}>
+                <Text style={[styles.sectionTitle, { color: colors.text }]}>Connected Apps</Text>
+                <Text style={[styles.sectionHint, { color: colors.muted }]}>Connect your calendar to sync workouts, challenges, and goal reminders.</Text>
+              </View>
+            </View>
+            <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.track }]}>
+              <View style={styles.settingRow}>
+                <View style={[styles.settingIcon, { backgroundColor: colors.background }]}><Text style={[styles.settingIconText, { color: colors.primary }]}>G</Text></View>
+                <View style={styles.settingCopy}>
+                  <Text style={[styles.settingTitle, { color: colors.text }]}>Google Calendar</Text>
+                  <Text style={[styles.settingHint, { color: colors.muted }]}>{calendarLoading ? 'Checking connection…' : calendarStatus.connected ? calendarStatus.email ?? 'Connected' : 'Sync events with your Google Calendar'}</Text>
+                </View>
+                {calendarLoading ? <ActivityIndicator color={colors.primary} /> : null}
+              </View>
+              {!!calendarMessage && <Text accessibilityRole="alert" style={[styles.settingHint, { color: calendarMessage.toLowerCase().includes('could not') || calendarMessage.toLowerCase().includes('failed') ? '#D9435F' : colors.primary, paddingBottom: 10 }]}>{calendarMessage}</Text>}
+              {calendarStatus.connected ? (
+                <>
+                  <TouchableOpacity accessibilityRole="button" disabled={calendarBusy} onPress={() => void connectCalendar()} style={[styles.logoutButton, { borderColor: colors.primary, marginHorizontal: 0 }]}>
+                    <Text style={{ color: colors.primary, fontWeight: '700' }}>{calendarBusy ? 'Connecting…' : 'Reconnect Google Calendar'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" disabled={calendarBusy} onPress={() => void retryCalendarSyncs()} style={[styles.logoutButton, { borderColor: colors.primary, marginHorizontal: 0 }]}>
+                    <Text style={{ color: colors.primary, fontWeight: '700' }}>{calendarBusy ? 'Working…' : 'Retry pending syncs'}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity accessibilityRole="button" disabled={calendarBusy} onPress={disconnectCalendar} style={[styles.logoutButton, { borderColor: colors.track, marginHorizontal: 0 }]}>
+                    <Text style={{ color: colors.text, fontWeight: '700' }}>{calendarBusy ? 'Disconnecting…' : 'Disconnect Google Calendar'}</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <TouchableOpacity accessibilityRole="button" disabled={calendarBusy || calendarLoading} onPress={() => void connectCalendar()} style={[styles.primaryButton, styles.fullWidthButton, { backgroundColor: colors.primary, opacity: calendarBusy || calendarLoading ? 0.6 : 1 }]}>
+                  <Text style={[styles.primaryButtonText, { color: colors.lime }]}>{calendarBusy ? 'Connecting…' : 'Connect Google Calendar'}</Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             <View style={styles.sectionHeader}>
@@ -1372,6 +1647,80 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
     borderRadius: 39,
+  },
+  viewer: {
+    flex: 1,
+    backgroundColor: '#000000',
+  },
+  viewerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+  },
+  viewerName: {
+    flex: 1,
+    color: '#FFFFFF',
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  viewerClose: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewerCloseText: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  viewerBody: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewerImage: {
+    width: '100%',
+    height: '100%',
+  },
+  viewerError: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  photoBlock: {
+    gap: 8,
+    paddingBottom: 14,
+  },
+  photoHint: {
+    color: '#F0EAFE',
+    fontSize: 12,
+    fontWeight: '600',
+    lineHeight: 17,
+  },
+  photoActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  photoButton: {
+    minHeight: 36,
+    borderRadius: 18,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoButtonOutline: {
+    borderColor: 'rgba(255, 255, 255, 0.6)',
+  },
+  photoButtonText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   avatarText: {
     color: '#171326',

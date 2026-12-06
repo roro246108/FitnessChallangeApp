@@ -26,6 +26,7 @@ export interface Challenge {
   participants: string;
   icon: string;
   popular: boolean;
+  imageUrl?: string | null;
   location?: { latitude: number; longitude: number; label?: string };
 }
 

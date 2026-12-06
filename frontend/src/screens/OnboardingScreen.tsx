@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -8,6 +8,7 @@ import {
   StatusBar,
 } from 'react-native';
 import BrandHeader from '../components/BrandHeader';
+import useOnboardingViewModel from '../viewmodels/useOnboardingViewModel';
 
 interface OnboardingScreenProps {
   onGetStarted: () => void;
@@ -16,15 +17,19 @@ interface OnboardingScreenProps {
 export default function OnboardingScreen({
   onGetStarted,
 }: OnboardingScreenProps) {
+  const vm = useOnboardingViewModel();
+  const [imageFailed, setImageFailed] = useState(false);
+
   return (
     <View style={styles.container}>
       <StatusBar barStyle="dark-content" />
 
       <ImageBackground
-        source={require('../assets/photos/running.jpg')}
+        source={vm.imageUrl && !imageFailed ? { uri: vm.imageUrl } : undefined}
         style={styles.hero}
         imageStyle={styles.heroImage}
         resizeMode="cover"
+        onError={() => setImageFailed(true)}
       >
         <View style={styles.imageOverlay} />
 

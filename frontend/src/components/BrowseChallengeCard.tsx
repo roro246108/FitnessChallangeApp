@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 
 import type { ChallengeRecord } from '../repositories/challengeRepository';
-import { CHALLENGE_IMAGES } from '../data/challengeImages';
+import { getValidChallengeImageUrl } from '../data/challengeImages';
 
 interface BrowseChallengeCardProps {
   challenge: ChallengeRecord;
@@ -28,13 +28,10 @@ export default function BrowseChallengeCard({
   colors,
   onViewDetails,
 }: BrowseChallengeCardProps) {
-  const fallbackImage =
-    CHALLENGE_IMAGES[challenge.category as keyof typeof CHALLENGE_IMAGES] ??
-    CHALLENGE_IMAGES.Steps;
-  const hasRemoteImage = /^https?:\/\//i.test(challenge.image_url?.trim() ?? '');
-  const imageSource = hasRemoteImage
-    ? { uri: challenge.image_url!.trim() }
-    : fallbackImage;
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
+  const remoteImageUrl = getValidChallengeImageUrl(challenge.image_url);
+  const useRemoteImage = !!remoteImageUrl && remoteImageUrl !== failedImageUrl;
+  const imageSource = useRemoteImage ? { uri: remoteImageUrl } : undefined;
 
   return (
     <View
@@ -52,6 +49,7 @@ export default function BrowseChallengeCard({
         style={styles.cover}
         imageStyle={styles.coverImage}
         resizeMode="cover"
+        onError={useRemoteImage ? () => setFailedImageUrl(remoteImageUrl) : undefined}
       >
         <View style={styles.imageOverlay} />
 

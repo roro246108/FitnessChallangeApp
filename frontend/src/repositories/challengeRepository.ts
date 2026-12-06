@@ -37,9 +37,28 @@ export type CloudParticipation = {
   completedDays: number[];
 };
 
-<<<<<<< Updated upstream
-=======
 export type ChallengeRecord = {
+export type ChallengeRecord = {
+  id: string;
+  title: string;
+  description: string;
+  category: string;
+  duration_days: number;
+  goal_value: number;
+  goal_unit: string;
+  rules: string;
+  reward_points: number;
+  image_url: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  status: string;
+  latitude: number | null;
+  longitude: number | null;
+  location_name: string | null;
+  participant_count: number;
+};
+
+type ChallengeRow = {
   id: string;
   title: string;
   description: string;
@@ -59,7 +78,7 @@ export type ChallengeRecord = {
   participant_count: number | null;
 };
 
->>>>>>> Stashed changes
+
 type ChallengeRow = {
   id: string;
   title: string;
@@ -78,6 +97,9 @@ type ChallengeRow = {
   longitude: number | null;
   location_name: string | null;
 };
+
+const CHALLENGE_COLUMNS =
+  'id, title, description, category, duration_days, goal_value, goal_unit, rules, reward_points, image_url, start_date, end_date, status, latitude, longitude, location_name';
 
 const LEGACY_STEP_ID = 'steps-7';
 const LEGACY_STEP_TITLE = '7-Day Step Challenge';
@@ -212,7 +234,7 @@ export const challengeRepository = {
 
       const { data, error } = await supabase
         .from('challenges')
-        .select('*')
+        .select(CHALLENGE_COLUMNS)
         .in('status', ['active', 'upcoming'])
         .order('start_date', { ascending: true });
 
@@ -232,7 +254,7 @@ export const challengeRepository = {
     try {
       config();
 
-      let query = supabase.from('challenges').select('*');
+      let query = supabase.from('challenges').select(CHALLENGE_COLUMNS);
 
       if (idOrLegacy === LEGACY_STEP_ID) {
         query = query.eq(
@@ -328,7 +350,7 @@ export const challengeRepository = {
         error: challengeError,
       } = await supabase
         .from('challenges')
-        .select('*')
+        .select(CHALLENGE_COLUMNS)
         .in('id', ids);
 
       if (challengeError) throw challengeError;
@@ -547,4 +569,26 @@ export const challengeRepository = {
   },
 };
 
-};
+export async function getChallengesFromDatabase(): Promise<ChallengeRecord[]> {
+  const challenges = await challengeRepository.getCatalog();
+
+  return challenges.map((challenge) => ({
+    id: challenge.id,
+    title: challenge.title,
+    description: challenge.description,
+    category: challenge.category,
+    duration_days: challenge.durationDays,
+    goal_value: challenge.goalValue,
+    goal_unit: challenge.goalUnit,
+    rules: challenge.rules,
+    reward_points: challenge.rewardPoints,
+    image_url: challenge.imageUrl,
+    start_date: challenge.startDate,
+    end_date: challenge.endDate,
+    status: challenge.status,
+    latitude: challenge.latitude,
+    longitude: challenge.longitude,
+    location_name: challenge.locationName,
+    participant_count: challenge.participantCount,
+  }));
+}

@@ -1,8 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { evidenceRepository, type EvidenceRecord } from '../repositories/evidenceRepository';
-import type { CommunityPost, Reaction } from '../data/mockCommunity';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  evidenceRepository,
+  type EvidenceRecord,
+} from '../repositories/evidenceRepository';
+import type { CommunityPost, Reaction, Comment } from '../data/mockCommunity';
+import { imageRepository } from '../repositories/imageRepository';
 
-export interface PostView extends CommunityPost { myReaction: Reaction | null }
+export interface PostView extends CommunityPost {
+  myReaction: Reaction | null;
+}
+
+const INTERACTIONS_KEY = 'fitness.community.v1';
+
+type Interactions = Record<
+  string,
+  { myReaction: Reaction | null; comments: Comment[] }
+>;
+
 export default function useCommunityViewModel(challengeId: string) {
   const [posts, setPosts] = useState<EvidenceRecord[]>([]);
   const [loading, setLoading] = useState(true);

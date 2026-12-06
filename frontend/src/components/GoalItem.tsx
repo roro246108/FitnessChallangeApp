@@ -1,5 +1,5 @@
 
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import type { GoalDateState } from '../domain/goals';
 interface Props {
   goal: Goal;
   dateState: GoalDateState;
+    imageUrl: string | null;
   colors: Colors;
   onAdd: () => void;
   onEdit: () => void;
@@ -28,15 +29,20 @@ interface Props {
 export default function GoalItem({
   goal,
   dateState,
+  imageUrl,
   colors,
   onAdd,
   onEdit,
   onDelete,
   disabled = false,
 }: Props) {
-  const done = dateState === 'completed';
-  const canAdd = dateState === 'active';
-  const stateLabel = dateState[0].toUpperCase() + dateState.slice(1);
+const done = dateState === 'completed';
+const canAdd = dateState === 'active';
+const stateLabel =
+  dateState[0].toUpperCase() + dateState.slice(1);
+
+const [failedImageUrl, setFailedImageUrl] =
+  useState<string | null>(null);
   const pct =
     goal.target > 0
       ? Math.min(Math.max(goal.current / goal.target, 0), 1)
@@ -57,12 +63,19 @@ export default function GoalItem({
       ]}
     >
       <View style={styles.top}>
-        <Image
-          source={{ uri: CATEGORY_IMAGE[goal.category] }}
-          style={styles.goalImage}
-          resizeMode="cover"
-          accessibilityLabel={`${goal.category} photo`}
-        />
+        {imageUrl && imageUrl !== failedImageUrl ? (
+          <Image
+            source={{ uri: imageUrl }}
+            style={styles.goalImage}
+            resizeMode="cover"
+            accessibilityLabel={`${goal.category} photo`}
+            onError={() => setFailedImageUrl(imageUrl)}
+          />
+        ) : (
+          <View style={[styles.goalImage, styles.goalImageFallback]} accessibilityLabel={`${goal.category} icon`}>
+            <Text style={styles.goalImageFallbackText}>{CATEGORY_ICON[goal.category]}</Text>
+          </View>
+        )}
 
         <View style={styles.info}>
           <Text
@@ -254,6 +267,13 @@ const styles = StyleSheet.create({
     height: 92,
     borderRadius: 14,
     backgroundColor: '#241C40',
+  },
+  goalImageFallback: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  goalImageFallbackText: {
+    fontSize: 30,
   },
   info: {
     flex: 1,

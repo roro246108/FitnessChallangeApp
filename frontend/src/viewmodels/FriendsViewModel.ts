@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Platform } from 'react-native';
 
 import {
   challengeDurationOptions,
-  challengeTypesComingSoon,
   cleanUsername,
   filterFriends,
   friendFilterOptions,
   getMostActiveFriend,
+  getUnavailableChallengeTypes,
   MAX_CHALLENGE_NAME,
   privateChallengeTypes,
   validateChallenge,
@@ -19,6 +20,8 @@ import {
   type PrivateChallengeType,
 } from '../models/FriendsModel';
 import { getTodayDate } from '../models/WorkoutModel';
+import { getStepSyncDays } from '../models/ActivityTrackingModel';
+import { activityRepository } from '../repositories/activityRepository';
 import { authRepository } from '../repositories/authRepository';
 import { toCommunityError } from '../repositories/communityErrors';
 import {
@@ -29,6 +32,8 @@ import {
   privateChallengesRepository,
   type CreateChallengeResult,
 } from '../repositories/privateChallengesRepository';
+import { stepService } from '../services/tracking/stepService';
+import useDistanceTrackerViewModel from './DistanceTrackerViewModel';
 
 export type FriendsStatus = 'loading' | 'ready' | 'error';
 
@@ -90,6 +95,17 @@ const CREATE_MESSAGES: Record<CreateChallengeResult, ActionResult> = {
   },
 };
 
+// Which challenge types this phone can create, with the reason shown.
+const UNAVAILABLE_TYPES = getUnavailableChallengeTypes(Platform.OS);
+// Steps are read again at most this often (opening Friends, returning to it).
+const STEP_SYNC_GAP_MS = 30_000;
+
+const STEP_ACCESS_NOTES = {
+  denied:
+    'Allow Motion & Fitness for Expo Go in your iPhone settings so MoveWell can count your steps.',
+  unavailable: 'This iPhone cannot share its step count.',
+} as const;
+
 // App.tsx still passes the username from Profile here. It is ignored: the
 // username is read from Supabase together with the friends.
 export default function useFriendsViewModel(_unusedUsername?: string) {
@@ -105,6 +121,8 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
   // False or null while the database does not have these functions.
   const [hasStatistics, setHasStatistics] = useState(false);
   const [challenges, setChallenges] = useState<PrivateChallenge[] | null>(null);
+  // Why steps could not be synced on this iPhone. Null when all is well.
+  const [stepNote, setStepNote] = useState<string | null>(null);
 
   const [username, setUsername] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
@@ -122,8 +140,15 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
   const accountId = useRef<string | null>(null);
   // A ref changes immediately, so a fast double tap cannot save twice.
   const busy = useRef(false);
+  // The latest challenges, and the state of the iPhone step sync.
+  const latestChallenges = useRef<PrivateChallenge[] | null>(null);
+  const stepSyncing = useRef(false);
+  const lastStepSync = useRef(0);
 
-  const fetchAll = useCallback(async (): Promise<void> => {
+  // Returns the loaded challenges, or undefined when nothing was loaded.
+  const fetchAll = useCallback(async (): Promise<
+    PrivateChallenge[] | null | undefined
+  > => {
     requestNumber.current += 1;
     const request = requestNumber.current;
 
@@ -135,7 +160,7 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
       ]);
 
       if (request !== requestNumber.current) {
-        return;
+        return undefined;
       }
 
       const friendIds = new Set(connections.friends.map(({ id }) => id));
@@ -151,23 +176,109 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
       setSentRequests(connections.sentRequests);
       setHasStatistics(statistics !== null);
       setChallenges(savedChallenges);
+      latestChallenges.current = savedChallenges;
       setSelectedFriends((current) =>
         current.filter((id) => friendIds.has(id)),
       );
       setStatus('ready');
+
+      return savedChallenges;
     } catch (error) {
       if (request === requestNumber.current) {
         setLoadError(toCommunityError(error).message);
         setStatus('error');
       }
+
+      return undefined;
     }
   }, []);
+
+  // Distance is tracked while MoveWell is open; saving reloads the results.
+  const tracker = useDistanceTrackerViewModel(async () => {
+    await fetchAll();
+  });
+  const resetTracker = tracker.reset;
+
+  // Reads the iPhone's daily step totals (today and the 6 days before) and
+  // saves them, when I am in a Steps challenge. The database counts only the
+  // days of each challenge. Nothing happens on Android or the web.
+  const syncSteps = useCallback(
+    async (list?: PrivateChallenge[] | null): Promise<void> => {
+      const current = list === undefined ? latestChallenges.current : list;
+      const inStepsChallenge = (current ?? []).some(
+        (challenge) => challenge.type === 'Steps' && !challenge.isInvitation,
+      );
+
+      if (
+        !stepService.isSupported ||
+        !inStepsChallenge ||
+        stepSyncing.current ||
+        Date.now() - lastStepSync.current < STEP_SYNC_GAP_MS
+      ) {
+        return;
+      }
+
+      const account = accountId.current;
+      stepSyncing.current = true;
+
+      try {
+        const access = await stepService.requestAccess();
+
+        if (account !== accountId.current) return;
+
+        if (access !== 'granted') {
+          setStepNote(STEP_ACCESS_NOTES[access]);
+          return;
+        }
+
+        const days = await stepService.readDays(getStepSyncDays(new Date()));
+
+        if (days.length === 0) {
+          setStepNote('Steps could not be read from this iPhone. Try again later.');
+          return;
+        }
+
+        let saved = 0;
+
+        for (const { day, steps } of days) {
+          if (account !== accountId.current) return;
+
+          // A day outside the database's window (time zone edge) is skipped.
+          if ((await activityRepository.saveSteps(day, steps)) === 'saved') {
+            saved += 1;
+          }
+        }
+
+        if (account !== accountId.current) return;
+
+        lastStepSync.current = Date.now();
+        setStepNote(null);
+
+        if (saved > 0) {
+          await fetchAll();
+        }
+      } catch (error) {
+        if (account === accountId.current) {
+          setStepNote(
+            `Steps could not be synced. ${toCommunityError(error).message}`,
+          );
+        }
+      } finally {
+        stepSyncing.current = false;
+      }
+    },
+    [fetchAll],
+  );
 
   const loadFriends = useCallback(async (): Promise<void> => {
     setStatus('loading');
     setMessage(null);
-    await fetchAll();
-  }, [fetchAll]);
+    const loaded = await fetchAll();
+
+    if (loaded !== undefined) {
+      void syncSteps(loaded);
+    }
+  }, [fetchAll, syncSteps]);
 
   // Removes the previous user's data after a logout or a different login.
   useEffect(() => {
@@ -188,6 +299,10 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
       setSentRequests([]);
       setHasStatistics(false);
       setChallenges(null);
+      latestChallenges.current = null;
+      lastStepSync.current = 0;
+      setStepNote(null);
+      resetTracker();
       setUsername('');
       setSearchQuery('');
       setFriendFilter('All');
@@ -196,7 +311,7 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
     });
 
     return () => data.subscription.unsubscribe();
-  }, []);
+  }, [resetTracker]);
 
   // Runs one change at a time, then loads the saved result from Supabase.
   const runAction = async (
@@ -281,6 +396,8 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
       return;
     }
 
+    const type = selectedActivity;
+
     await runAction('form', async () => {
       const result = await privateChallengesRepository.createChallenge({
         name: challengeName.trim(),
@@ -296,6 +413,10 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
 
       return CREATE_MESSAGES[result];
     });
+
+    if (type === 'Steps') {
+      void syncSteps();
+    }
   };
 
   const answerInvitation = async (
@@ -319,6 +440,17 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
         ? { type: 'success', text: `You joined ${challenge.name}.` }
         : { type: 'info', text: `Invitation to ${challenge.name} declined.` };
     });
+
+    if (accept && challenge.type === 'Steps') {
+      void syncSteps();
+    }
+  };
+
+  // Types this phone cannot create cannot be chosen.
+  const chooseActivity = (type: PrivateChallengeType): void => {
+    if (!UNAVAILABLE_TYPES[type]) {
+      setSelectedActivity(type);
+    }
   };
 
   const toggleFriend = (id: string): void => {
@@ -350,7 +482,10 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
     hasChallenges: challenges !== null,
 
     challengeTypeOptions: privateChallengeTypes,
-    challengeTypesComingSoon,
+    unavailableChallengeTypes: UNAVAILABLE_TYPES,
+    stepsUnavailableHere: !stepService.isSupported,
+    stepNote,
+    syncSteps,
     durationOptions: challengeDurationOptions,
     maxChallengeName: MAX_CHALLENGE_NAME,
     friendFilterOptions,
@@ -380,7 +515,7 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
     challengeName,
     setChallengeName,
     selectedActivity,
-    setSelectedActivity,
+    setSelectedActivity: chooseActivity,
     duration,
     setDuration,
     selectedFriends,
@@ -392,6 +527,19 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
       (challenge) => !challenge.isInvitation && !challenge.isFinished,
     ).length,
     answerInvitation,
+
+    tracker,
+    // The tracker shows while I am in a running Distance challenge, or while
+    // a session is still open.
+    showDistanceTracker:
+      tracker.status !== 'idle' ||
+      tracker.notice !== null ||
+      (challenges ?? []).some(
+        (challenge) =>
+          challenge.type === 'Distance' &&
+          !challenge.isInvitation &&
+          !challenge.isFinished,
+      ),
   };
 }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -7,7 +7,6 @@ import {
   Platform,
   StatusBar,
   StyleSheet,
-  ImageSourcePropType,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -15,6 +14,7 @@ import { useTheme } from '../theme/useTheme';
 import { NATIVE } from '../theme/motion';
 import { IoniconName } from '../models/icons';
 import BrandHeader from './BrandHeader';
+import { getValidChallengeImageUrl } from '../data/challengeImages';
 
 const TOP_INSET = Platform.OS === 'android' ? StatusBar.currentHeight || 24 : 50;
 
@@ -32,7 +32,7 @@ interface Props {
   onBack: () => void;
   scrollY: Animated.Value;
   category: string;
-  image?: ImageSourcePropType;
+  imageUrl?: string | null;
   title: string;
   description: string;
   durationDays: number;
@@ -72,7 +72,7 @@ export default function ChallengeHero({
   onBack,
   scrollY,
   category,
-  image,
+  imageUrl,
   title,
   description,
   durationDays,
@@ -81,6 +81,10 @@ export default function ChallengeHero({
   liked,
   onToggleLike,
 }: Props) {
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
+  const remoteImageUrl = getValidChallengeImageUrl(imageUrl);
+  const useRemoteImage = !!remoteImageUrl && remoteImageUrl !== failedImageUrl;
+  const imageSource = useRemoteImage ? { uri: remoteImageUrl } : undefined;
   const { colors } = useTheme();
   const theme = THEMES[category] || THEMES.Steps;
 
@@ -111,7 +115,7 @@ export default function ChallengeHero({
 
   useEffect(() => {
     imgOpacity.setValue(0);
-  }, [image, imgOpacity]);
+  }, [remoteImageUrl, useRemoteImage, imgOpacity]);
 
   const onImageLoad = () =>
     Animated.timing(imgOpacity, { toValue: 1, duration: 600, useNativeDriver: NATIVE }).start();
@@ -146,12 +150,13 @@ export default function ChallengeHero({
         style={StyleSheet.absoluteFill}
       />
 
-      {image ? (
+      {imageSource ? (
         <View pointerEvents="none" style={StyleSheet.absoluteFill}>
           <Animated.Image
-            source={image}
+            source={imageSource}
             resizeMode="cover"
             onLoad={onImageLoad}
+            onError={useRemoteImage ? () => setFailedImageUrl(remoteImageUrl) : undefined}
             style={[
               styles.heroImage,
               {

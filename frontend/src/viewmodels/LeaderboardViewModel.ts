@@ -1,28 +1,43 @@
-import { useMemo, useState } from 'react';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ImageSourcePropType } from 'react-native';
 
-import { getActivityData } from '../models/ActivityModel';
 import {
-  achievements,
+  getAchievementProgress,
   leaderboardFilters,
-  leaderboardUsers,
-  levelTiers,
+  rankEntries,
   rankingPeriods,
-  rewards,
-  thirtyDayChallengeId,
   type Achievement,
   type LeaderboardEntry,
   type LeaderboardFilter,
-  type LeaderboardUser,
-  type LevelTier,
   type RankingPeriod,
   type Reward,
 } from '../models/LeaderboardModel';
+import {
+  countMorningWorkouts,
+  getProfileLevel,
+  getStreak,
+  getTotalPoints,
+  type ProfileRecords,
+} from '../models/ProfileModel';
+import { getTodayDate } from '../models/WorkoutModel';
+import { authRepository } from '../repositories/authRepository';
+import { toCommunityError } from '../repositories/communityErrors';
+import {
+  leaderboardRepository,
+  type Catalog,
+  type RedeemResult,
+  type Wallet,
+} from '../repositories/leaderboardRepository';
+import { profileRepository } from '../repositories/profileRepository';
+
+export type LeaderboardStatus = 'loading' | 'ready' | 'error';
 
 export interface RewardState extends Reward {
   redeemed: boolean;
   canRedeem: boolean;
   pointsNeeded: number;
+  outOfStock: boolean;
 }
 
 export interface LeaderboardEmptyState {
@@ -31,6 +46,8 @@ export interface LeaderboardEmptyState {
   actionLabel: string;
 }
 
+// App.tsx still passes these. The rankings now come from Supabase, so they
+// are not used.
 export interface LeaderboardFriendProfile {
   username: string;
   name: string;
@@ -45,326 +62,403 @@ export interface LeaderboardViewModelOptions {
   currentUserName?: string;
   currentUserUsername?: string;
   currentUserInitials?: string;
+  currentUserAvatarUrl?: string | null;
   friends?: LeaderboardFriendProfile[];
 }
 
 export type RedemptionMessageType = 'info' | 'success' | 'error';
 
-function normalizeUsername(username?: string): string {
-  return (username ?? '').trim().replace(/^@/, '').toLowerCase();
-}
+const REDEEM_MESSAGES: Record<
+  RedeemResult,
+  { type: RedemptionMessageType; text: string }
+> = {
+  redeemed: { type: 'success', text: 'Reward redeemed.' },
+  already_redeemed: {
+    type: 'info',
+    text: 'You already redeemed this reward.',
+  },
+  not_enough_points: {
+    type: 'error',
+    text: 'You do not have enough points for this reward.',
+  },
+  out_of_stock: { type: 'error', text: 'This reward is out of stock.' },
+  unavailable: {
+    type: 'error',
+    text: 'This reward is no longer available.',
+  },
+};
 
-function getLevelInfo(totalPoints: number): {
-  level: LevelTier;
-  nextLevel?: LevelTier;
-  progress: number;
-  pointsToNextLevel: number;
-  pointsLabel: string;
-} {
-  let level = levelTiers[0];
+const PERIOD_LABELS: Record<RankingPeriod, string> = {
+  Weekly: 'this week',
+  Monthly: 'this month',
+  'All Time': 'all time',
+};
 
-  for (const tier of levelTiers) {
-    if (totalPoints >= tier.minPoints) {
-      level = tier;
-    }
-  }
+// The rankings, badges and rewards of the logged-in user, from Supabase.
+export default function useLeaderboardViewModel(
+  _unusedOptions: LeaderboardViewModelOptions = {},
+) {
+  const [status, setStatus] = useState<LeaderboardStatus>('loading');
+  const [loadError, setLoadError] = useState('');
+  const [records, setRecords] = useState<ProfileRecords | null>(null);
+  const [catalog, setCatalog] = useState<Catalog | null>(null);
+  // Null while the database does not have these functions.
+  const [wallet, setWallet] = useState<Wallet | null>(null);
+  const [ranking, setRanking] = useState<LeaderboardEntry[] | null>(null);
+  const [rankingLoading, setRankingLoading] = useState(false);
+  const [today, setToday] = useState(getTodayDate);
 
-  const nextLevel = levelTiers.find(
-    (tier) => tier.minPoints > level.minPoints,
-  );
-
-  const progress = nextLevel
-    ? Math.min(
-        100,
-        Math.round(
-          ((totalPoints - level.minPoints) /
-            (nextLevel.minPoints - level.minPoints)) *
-            100,
-        ),
-      )
-    : 100;
-
-  return {
-    level,
-    nextLevel,
-    progress,
-    pointsToNextLevel: nextLevel
-      ? Math.max(0, nextLevel.minPoints - totalPoints)
-      : 0,
-    pointsLabel: nextLevel
-      ? `${totalPoints.toLocaleString()} / ${nextLevel.minPoints.toLocaleString()}`
-      : `${totalPoints.toLocaleString()} pts`,
-  };
-}
-
-export default function useLeaderboardViewModel({
-  currentUserName,
-  currentUserUsername,
-  currentUserInitials,
-  friends,
-}: LeaderboardViewModelOptions = {}) {
-  const [period, setPeriod] = useState<RankingPeriod>('Weekly');
-  const [filter, setFilter] = useState<LeaderboardFilter>('Everyone');
-  const [showAllRankings, setShowAllRankings] = useState<boolean>(false);
-  const [showAllAchievements, setShowAllAchievements] =
-    useState<boolean>(false);
+  const [period, setPeriodState] = useState<RankingPeriod>('Weekly');
+  const [filter, setFilterState] = useState<LeaderboardFilter>('Everyone');
+  const [showAllRankings, setShowAllRankings] = useState(false);
+  const [showAllAchievements, setShowAllAchievements] = useState(false);
   const [selectedAchievementId, setSelectedAchievementId] = useState<
     string | null
   >(null);
 
-  const friendUsernameSet = useMemo(
-    () =>
-      new Set(
-        (friends ?? [])
-          .map((friend) => normalizeUsername(friend.username))
-          .filter(Boolean),
-      ),
-    [friends],
-  );
+  const [isRedeeming, setIsRedeeming] = useState(false);
+  const [message, setMessage] = useState<{
+    text: string;
+    type: RedemptionMessageType;
+  }>({ text: '', type: 'info' });
 
-  const friendOnlyUsers = useMemo<LeaderboardUser[]>(() => {
-    const sampleUsernames = new Set(
-      leaderboardUsers.map((user) => normalizeUsername(user.username)),
-    );
-
-    return (friends ?? [])
-      .map((friend) => ({
-        ...friend,
-        username: normalizeUsername(friend.username),
-      }))
-      .filter(
-        (friend) =>
-          friend.username && !sampleUsernames.has(friend.username),
-      )
-      .map((friend) => ({
-        id: `friend-${friend.username}`,
-        name: friend.name.trim() || `@${friend.username}`,
-        username: friend.username,
-        initials:
-          friend.initials.trim() ||
-          friend.username.slice(0, 2).toUpperCase(),
-        avatarColor: friend.color,
-        avatar: friend.avatar,
-        totalPoints: friend.points ?? 0,
-        pointsByPeriod: {
-          Weekly: 0,
-          Monthly: 0,
-          'All Time': friend.points ?? 0,
-        },
-        activeChallengeIds: [],
-        streak: friend.streak ?? 0,
-      }));
-  }, [friends]);
-
-  const resolvedLeaderboardUsers = useMemo<LeaderboardUser[]>(
-    () =>
-      leaderboardUsers.map((user) =>
-        user.isCurrentUser
-          ? {
-              ...user,
-              name: currentUserName?.trim() || user.name,
-              username:
-                normalizeUsername(currentUserUsername) || user.username,
-              initials: currentUserInitials?.trim() || user.initials,
-            }
-          : user,
-      ),
-    [currentUserName, currentUserUsername, currentUserInitials],
-  );
-
-  const currentUserData = resolvedLeaderboardUsers.find(
-    (user) => user.isCurrentUser,
-  );
-
-  const [wallet, setWallet] = useState<{
-    points: number;
-    redeemedRewards: string[];
-    message: string;
-    messageType: RedemptionMessageType;
-  }>({
-    points: currentUserData?.totalPoints ?? 0,
-    redeemedRewards: [],
-    message: '',
-    messageType: 'info',
+  // A newer request or another account makes older replies useless.
+  const requestNumber = useRef(0);
+  const rankingRequest = useRef(0);
+  const accountId = useRef<string | null>(null);
+  const busy = useRef(false);
+  // The tab chosen last. Read when the ranking is requested, so a tab chosen
+  // while the page is loading is not replaced by the older choice.
+  const choice = useRef<{ period: RankingPeriod; filter: LeaderboardFilter }>({
+    period: 'Weekly',
+    filter: 'Everyone',
   });
-  const filteredLeaderboardUsers = useMemo<LeaderboardUser[]>(() => {
-    if (filter === 'Friends') {
-      const friendRankedUsers = [
-        ...resolvedLeaderboardUsers,
-        ...friendOnlyUsers,
-      ];
 
-      const friendMatches = friendRankedUsers.filter(
-        (user) =>
-          !user.isCurrentUser &&
-          friendUsernameSet.has(normalizeUsername(user.username)),
-      );
+  const loadRanking = useCallback(
+    async (nextPeriod: RankingPeriod, nextFilter: LeaderboardFilter) => {
+      rankingRequest.current += 1;
+      const request = rankingRequest.current;
+      setRankingLoading(true);
 
-      if (friendMatches.length === 0) {
-        return [];
+      try {
+        const rows = await leaderboardRepository.fetchRanking(
+          nextPeriod,
+          nextFilter,
+        );
+
+        if (request === rankingRequest.current) {
+          setRanking(rows === null ? null : rankEntries(rows));
+        }
+      } catch (error) {
+        // A newer request replaced this one, so its error no longer matters.
+        if (request === rankingRequest.current) {
+          throw error;
+        }
+      } finally {
+        if (request === rankingRequest.current) {
+          setRankingLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
+  // Badges are saved first, so their points are part of everything shown.
+  const fetchAll = useCallback(async (): Promise<void> => {
+    requestNumber.current += 1;
+    const request = requestNumber.current;
+    const currentDate = getTodayDate();
+
+    try {
+      await leaderboardRepository.claimAchievements();
+
+      const [nextRecords, nextCatalog, nextWallet] = await Promise.all([
+        profileRepository.fetchRecords(currentDate),
+        leaderboardRepository.fetchCatalog(),
+        leaderboardRepository.fetchWallet(),
+        loadRanking(choice.current.period, choice.current.filter),
+      ]);
+
+      if (request !== requestNumber.current) {
+        return;
       }
 
-      return friendRankedUsers.filter(
-        (user) =>
-          user.isCurrentUser ||
-          friendUsernameSet.has(normalizeUsername(user.username)),
-      );
+      setToday(currentDate);
+      setRecords(nextRecords);
+      setCatalog(nextCatalog);
+      setWallet(nextWallet);
+      setStatus('ready');
+    } catch (error) {
+      if (request === requestNumber.current) {
+        setLoadError(toCommunityError(error).message);
+        setStatus('error');
+      }
+    }
+  }, [loadRanking]);
+
+  const load = useCallback(async (): Promise<void> => {
+    setStatus('loading');
+    setMessage({ text: '', type: 'info' });
+    await fetchAll();
+  }, [fetchAll]);
+
+  // Removes the previous user's data after a logout or a different login.
+  useEffect(() => {
+    const { data } = authRepository.onAuthStateChange((_event, session) => {
+      const nextId = session?.user.id ?? null;
+
+      if (nextId === accountId.current) {
+        return;
+      }
+
+      accountId.current = nextId;
+      requestNumber.current += 1;
+      rankingRequest.current += 1;
+      setStatus('loading');
+      setRecords(null);
+      setCatalog(null);
+      setWallet(null);
+      setRanking(null);
+      setRankingLoading(false);
+      setMessage({ text: '', type: 'info' });
+      setSelectedAchievementId(null);
+    });
+
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  const reloadRanking = (): void => {
+    setShowAllRankings(false);
+
+    // While the page is loading, the new choice replaces the ranking that is
+    // being loaded. After an error, "Try again" loads the chosen tab.
+    if (status === 'error') {
+      return;
     }
 
-    if (filter === '30-Day Challenge') {
-      return resolvedLeaderboardUsers.filter((user) =>
-        user.activeChallengeIds.includes(thirtyDayChallengeId),
-      );
+    loadRanking(choice.current.period, choice.current.filter).catch((error: unknown) => {
+      setLoadError(toCommunityError(error).message);
+      setStatus('error');
+    });
+  };
+
+  const setPeriod = (nextPeriod: RankingPeriod): void => {
+    choice.current = { ...choice.current, period: nextPeriod };
+    setPeriodState(nextPeriod);
+    reloadRanking();
+  };
+
+  const setFilter = (nextFilter: LeaderboardFilter): void => {
+    choice.current = { ...choice.current, filter: nextFilter };
+    setFilterState(nextFilter);
+    reloadRanking();
+  };
+
+  const totalPoints = records ? getTotalPoints(records) : 0;
+  const streak = records ? getStreak(records.workouts, today) : 0;
+
+  const achievements = useMemo<Achievement[]>(() => {
+    if (!catalog || !records) {
+      return [];
     }
 
-    return resolvedLeaderboardUsers;
-  }, [
-    filter,
-    resolvedLeaderboardUsers,
-    friendOnlyUsers,
-    friendUsernameSet,
-  ]);
+    const measured = {
+      workouts: records.workouts,
+      workoutCount: records.workoutCount,
+      completedChallenges: records.challenges.filter(
+        (challenge) => challenge.isCompleted,
+      ).length,
+      totalSteps: records.totalSteps,
+      morningWorkouts: countMorningWorkouts(records.workouts),
+    };
 
-  const users = useMemo<LeaderboardEntry[]>(() => {
-    return [...filteredLeaderboardUsers]
-      .map((user) => ({
-        ...user,
-        points: user.pointsByPeriod[period],
-        rank: 0,
-      }))
-      .sort((a, b) => b.points - a.points)
-      .map((user, index) => ({ ...user, rank: index + 1 }));
-  }, [period, filteredLeaderboardUsers]);
+    return catalog.achievements.map((item) => ({
+      id: item.id,
+      title: item.title,
+      description: item.description,
+      icon: item.icon,
+      unlocked: item.unlocked,
+      points: item.points,
+      ...getAchievementProgress(item.criteria, item.unlocked, measured),
+    }));
+  }, [catalog, records]);
 
+  const availablePoints = wallet?.available ?? totalPoints;
+
+  const rewardStates = useMemo<RewardState[]>(
+    () =>
+      (catalog?.rewards ?? []).map((reward) => {
+        const redeemed = wallet?.redeemedIds.includes(reward.id) ?? false;
+        const outOfStock = reward.stock !== null && reward.stock <= 0;
+
+        return {
+          ...reward,
+          redeemed,
+          outOfStock,
+          canRedeem:
+            wallet !== null &&
+            !redeemed &&
+            !outOfStock &&
+            availablePoints >= reward.cost,
+          pointsNeeded: Math.max(0, reward.cost - availablePoints),
+        };
+      }),
+    [catalog, wallet, availablePoints],
+  );
+
+  const users = ranking ?? [];
   const currentUser = users.find((user) => user.isCurrentUser);
   const currentRank = currentUser?.rank ?? 0;
-  const nextRankUser =
-    currentUser && currentRank > 1 ? users[currentRank - 2] : undefined;
-
+  const nextRankUser = currentUser
+    ? [...users].reverse().find((user) => user.points > currentUser.points)
+    : undefined;
+  const pointsToNextRank =
+    currentUser && nextRankUser ? nextRankUser.points - currentUser.points : 0;
   const rankProgress =
-    currentUser && nextRankUser && nextRankUser.points > 0
+    currentUser && nextRankUser
       ? Math.min(
           100,
           Math.round((currentUser.points / nextRankUser.points) * 100),
         )
       : 100;
 
-  const pointsToNextRank = nextRankUser
-    ? Math.max(0, nextRankUser.points - (currentUser?.points ?? 0))
-    : 0;
+  const onlyMe = users.length === 1 && currentUser !== undefined;
 
-  const periodLabel =
-    period === 'Weekly'
-      ? 'this week'
-      : period === 'Monthly'
-        ? 'this month'
-        : 'all time';
-
-  const unlockedCount = achievements.filter(
-    (achievement) => achievement.unlocked,
-  ).length;
-
-  const totalPoints = currentUserData?.totalPoints ?? 0;
-  const levelInfo = getLevelInfo(totalPoints);
-
-  const streak = useMemo(() => getActivityData().streak, []);
-
-  const rewardStates = useMemo<RewardState[]>(
-    () =>
-      rewards.map((reward) => {
-        const redeemed = wallet.redeemedRewards.includes(reward.id);
-        const pointsNeeded = Math.max(0, reward.cost - wallet.points);
-
-        return {
-          ...reward,
-          redeemed,
-          canRedeem: !redeemed && wallet.points >= reward.cost,
-          pointsNeeded,
-        };
-      }),
-    [wallet],
-  );
-
-  const hasMoreRankings = users.length > 6;
-  const hasMoreAchievements = achievements.length > 3;
-
-  const visibleRankings = showAllRankings
-    ? users.slice(3)
-    : users.slice(3, 6);
-
-  const visibleAchievements: Achievement[] = showAllAchievements
-    ? achievements
-    : achievements.slice(0, 3);
-
-  const selectedAchievement =
-    achievements.find(
-      (achievement) => achievement.id === selectedAchievementId,
-    ) ?? null;
-
+  // While the first ranking is still on its way, "Updating rankings..." is
+  // shown instead of a message.
   const emptyState: LeaderboardEmptyState | null =
-    users.length > 0
+    ranking === null && rankingLoading
       ? null
-      : filter === 'Friends'
+      : ranking === null
+      ? {
+          title: 'Rankings are not available yet',
+          message:
+            'Other members’ points cannot be read from the database yet. Your own points, badges and rewards are shown below.',
+          actionLabel: 'Try again',
+        }
+      : filter === 'Friends' && (users.length === 0 || onlyMe)
         ? {
             title: 'No friends to rank yet',
             message:
-              'Accept a friend request or add a friend to see how you compare. Friend rankings appear as soon as you have at least one connection.',
+              'Accept a friend request or add a friend to see how you compare.',
             actionLabel: 'Show everyone',
           }
-        : filter === '30-Day Challenge'
+        : filter === '30-Day Challenge' && users.length === 0
           ? {
               title: 'No 30-day rankings yet',
               message:
-                'None of the sample profiles are in the 30-Day Strength Challenge. Browse challenges to find a program to join.',
+                'Nobody has joined an active 30-day challenge yet. Browse challenges to find one.',
               actionLabel: 'Browse challenges',
             }
-          : {
-              title: 'No rankings available',
-              message:
-                'There are no profiles to rank right now. Try another period or come back later.',
-              actionLabel: 'Show everyone',
-            };
+          : users.length === 0
+            ? {
+                title: 'No rankings available',
+                message: 'There are no members to rank right now.',
+                actionLabel: 'Show everyone',
+              }
+            : null;
 
-  const changeFilter = (nextFilter: LeaderboardFilter): void => {
-    setFilter(nextFilter);
-    setShowAllRankings(false);
-  };
+  const redeemReward = async (rewardId: string): Promise<void> => {
+    const reward = rewardStates.find((item) => item.id === rewardId);
 
-  const redeemReward = (rewardId: string): void => {
-    const reward = rewards.find((item) => item.id === rewardId);
-
-    if (!reward) {
+    if (!reward || busy.current) {
       return;
     }
 
-    setWallet((current) => {
-      if (current.redeemedRewards.includes(rewardId)) {
-        return {
-          ...current,
-          message: 'You already redeemed this reward.',
-          messageType: 'info',
-        };
+    if (wallet === null) {
+      setMessage({
+        type: 'info',
+        text: 'Redeeming rewards is not available yet.',
+      });
+      return;
+    }
+
+    if (reward.redeemed) {
+      setMessage(REDEEM_MESSAGES.already_redeemed);
+      return;
+    }
+
+    if (!reward.canRedeem) {
+      setMessage(
+        reward.outOfStock
+          ? REDEEM_MESSAGES.out_of_stock
+          : {
+              type: 'error',
+              text: `You need ${reward.pointsNeeded.toLocaleString()} more points to redeem this reward.`,
+            },
+      );
+      return;
+    }
+
+    const account = accountId.current;
+    busy.current = true;
+    setIsRedeeming(true);
+    setMessage({ text: '', type: 'info' });
+
+    try {
+      // The database's answer is the real result. Reloading the balance and
+      // stock afterwards is separate, so a failed reload can never turn a
+      // saved redemption into an error message.
+      const result = await leaderboardRepository.redeemReward(rewardId);
+      let refreshed: [Wallet | null, Catalog] | null = null;
+
+      try {
+        refreshed = await Promise.all([
+          leaderboardRepository.fetchWallet(),
+          leaderboardRepository.fetchCatalog(),
+        ]);
+      } catch {
+        refreshed = null;
       }
 
-      if (current.points < reward.cost) {
-        return {
-          ...current,
-          message: `You need ${(
-            reward.cost - current.points
-          ).toLocaleString()} more points to redeem this reward.`,
-          messageType: 'error',
-        };
-      }
+      if (account === accountId.current) {
+        if (refreshed) {
+          setWallet(refreshed[0]);
+          setCatalog(refreshed[1]);
+        } else if (result === 'redeemed') {
+          // Shows the confirmed redemption until the next load.
+          setWallet((current) =>
+            current && {
+              available: current.available - reward.cost,
+              redeemedIds: [...current.redeemedIds, reward.id],
+            },
+          );
+          setCatalog((current) =>
+            current && {
+              ...current,
+              rewards: current.rewards.map((item) =>
+                item.id === reward.id && item.stock !== null
+                  ? { ...item, stock: Math.max(0, item.stock - 1) }
+                  : item,
+              ),
+            },
+          );
+        }
 
-      return {
-        points: current.points - reward.cost,
-        redeemedRewards: [...current.redeemedRewards, rewardId],
-        message: `${reward.title} redeemed locally. ${(
-          current.points - reward.cost
-        ).toLocaleString()} points remain available.`,
-        messageType: 'success',
-      };
-    });
+        if (result !== 'redeemed') {
+          setMessage(REDEEM_MESSAGES[result]);
+        } else if (refreshed) {
+          setMessage({
+            type: 'success',
+            text: `${reward.title} redeemed. ${(
+              refreshed[0]?.available ?? 0
+            ).toLocaleString()} points remain available.`,
+          });
+        } else {
+          setMessage({
+            type: 'success',
+            text: `${reward.title} redeemed. Your balance could not be refreshed; open Leaderboard again to see it.`,
+          });
+        }
+      }
+    } catch (error) {
+      if (account === accountId.current) {
+        setMessage({ type: 'error', text: toCommunityError(error).message });
+      }
+    } finally {
+      busy.current = false;
+      setIsRedeeming(false);
+    }
   };
 
   const toggleAchievement = (achievementId: string): void => {
@@ -382,17 +476,25 @@ export default function useLeaderboardViewModel({
   };
 
   return {
+    status,
+    loadError,
+    load,
+    rankingLoading,
+    canRank: ranking !== null,
+    canRedeem: wallet !== null,
+    isRedeeming,
+
     periods: rankingPeriods,
     filters: leaderboardFilters,
     period,
     setPeriod,
     filter,
-    setFilter: changeFilter,
+    setFilter,
     emptyState,
     users,
     podium: users.slice(0, 3),
-    visibleRankings,
-    hasMoreRankings,
+    visibleRankings: showAllRankings ? users.slice(3) : users.slice(3, 6),
+    hasMoreRankings: users.length > 6,
     showAllRankings,
     toggleShowAllRankings: (): void =>
       setShowAllRankings((current) => !current),
@@ -401,23 +503,28 @@ export default function useLeaderboardViewModel({
     nextRankUser,
     rankProgress,
     pointsToNextRank,
-    periodLabel,
+    periodLabel: PERIOD_LABELS[period],
+
     achievements,
-    visibleAchievements,
-    hasMoreAchievements,
+    visibleAchievements: showAllAchievements
+      ? achievements
+      : achievements.slice(0, 3),
+    hasMoreAchievements: achievements.length > 3,
     showAllAchievements,
     toggleShowAllAchievements,
-    selectedAchievement,
+    selectedAchievement:
+      achievements.find((item) => item.id === selectedAchievementId) ?? null,
     toggleAchievement,
-    unlockedCount,
+    unlockedCount: achievements.filter((item) => item.unlocked).length,
     streak,
-    levelInfo,
+    levelInfo: getProfileLevel(totalPoints),
     totalPoints,
-    availablePoints: wallet.points,
+
+    availablePoints,
     rewards: rewardStates,
     redeemReward,
-    redemptionMessage: wallet.message,
-    redemptionMessageType: wallet.messageType,
+    redemptionMessage: message.text,
+    redemptionMessageType: message.type,
   };
 }
 
