@@ -20,7 +20,6 @@ const PARTICIPANT_COMPLETED_DB = 'completed';
 interface ChallengeRow {
   id: string; title: string; description: string; goal_value: number; goal_unit: string;
    reward_points: number; start_date: string; end_date: string; status: string;
-  latitude: number | null; longitude: number | null; location_name: string | null;
 }
 interface UserRow {
   id: string; full_name: string | null; display_name: string | null; email: string | null;
@@ -35,7 +34,7 @@ interface ParticipantRow {
 }
 
 const CHALLENGE_COLUMNS =
-  'id, title, description, goal_value, goal_unit, reward_points, start_date, end_date, status, latitude, longitude, location_name';
+  'id, title, description, goal_value, goal_unit, reward_points, start_date, end_date, status';
 const USER_COLUMNS = 'id, full_name, display_name, email, role, status, avatar_url';
 const REPORT_COLUMNS = 'id, reported_user_id, reason, details, status, created_at';
 const PARTICIPANT_COLUMNS = 'user_id, challenge_id, status, completed_at';
@@ -74,9 +73,6 @@ function toChallenge(row: ChallengeRow): AdminChallenge {
     startDate: row.start_date,
     endDate: row.end_date,
     status: fromDb(CHALLENGE_STATUS_DB, row.status, 'Upcoming'),
-    latitude: row.latitude,
-    longitude: row.longitude,
-    locationName: row.location_name,
   };
 }
 
@@ -91,10 +87,6 @@ function challengeToRow(form: ChallengeForm) {
     end_date: form.endDate,
     duration_days: daysBetween(form.startDate, form.endDate),
     status: CHALLENGE_STATUS_DB[form.status],
-        // Saved only when the admin used "Use my location"; otherwise cleared.
-    latitude: form.latitude,
-    longitude: form.longitude,
-    location_name: form.latitude === null ? null : form.locationName.trim() || null,
   };
 }
 

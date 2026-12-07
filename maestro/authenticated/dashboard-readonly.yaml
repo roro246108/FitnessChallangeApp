@@ -1,0 +1,16 @@
+appId: host.exp.exponent
+---
+- launchApp:
+    clearState: false
+- openLink:
+    link: exp://10.0.2.2:8082
+- extendedWaitUntil:
+    visible: "Keep moving, you're doing great!"
+    timeout: 60000
+- assertVisible: "Keep moving, you're doing great!"
+- scrollUntilVisible:
+    element:
+      text: "Active Challenges"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Active Challenges"

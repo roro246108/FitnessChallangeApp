@@ -1,8 +1,10 @@
+
 {
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
-    "allowJs": false
+    "allowJs": false,
+    "types": ["jest"]
   },
   "include": [
     "**/*.ts",

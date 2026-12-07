@@ -1,0 +1,19 @@
+appId: host.exp.exponent
+---
+- launchApp:
+    clearState: false
+- openLink:
+    link: exp://10.0.2.2:8082
+- extendedWaitUntil:
+    visible: "Keep moving, you're doing great!"
+    timeout: 60000
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Profile Information"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Profile Information"

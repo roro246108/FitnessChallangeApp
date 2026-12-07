@@ -5,7 +5,6 @@ import type {
   ChallengeSummary, FormErrors, Participation, PendingReport, UserFilter, UserSummary,
 } from '../models/AdminModel';
 import { adminRepository } from '../repositories/adminRepository';
-import { getCurrentChallengeLocation } from '../services/supabase/locationService';
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : 'Something went wrong. Please try again.';
 }
@@ -183,8 +182,6 @@ export default function useAdminViewModel(enabled = true) {
     clearRequestedFilter: () => setRequestedFilter(null),
     showReportedAccounts, getVisibleUsers, getReportedUserName,
     saveChallenge, deleteChallenge, changeUserStatus, reviewReport,
-        // Device feature: reads the phone's GPS for the challenge form.
-    getChallengeLocation: getCurrentChallengeLocation,
   };
 }
 export type AdminViewModel = ReturnType<typeof useAdminViewModel>;

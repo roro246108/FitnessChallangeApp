@@ -52,25 +52,27 @@ export const privateChallengeTypes: PrivateChallengeType[] = [
 export type AppPlatform = 'ios' | 'android' | 'web' | string;
 
 // Types that cannot be created here, with the reason shown on the button.
-// Steps come from the iPhone step counter (Expo Go on Android cannot read
-// steps); Distance comes from GPS tracking in the phone app.
 export function getUnavailableChallengeTypes(
   platform: AppPlatform,
 ): Partial<Record<PrivateChallengeType, string>> {
+  const distanceUnavailable = {
+    Distance: 'Distance tracking is no longer available',
+  };
+
   if (platform === 'ios') {
-    return {};
+    return distanceUnavailable;
   }
 
   if (platform === 'android') {
-    return { Steps: 'Coming soon on Android' };
+    return { ...distanceUnavailable, Steps: 'Coming soon on Android' };
   }
 
-  return { Steps: 'Phone app only', Distance: 'Phone app only' };
+  return { ...distanceUnavailable, Steps: 'Phone app only' };
 }
 
-// Steps and Distance results come from the phone, not from workouts.
+// Step results come from the phone, not from workouts.
 export function isTrackedType(type: PrivateChallengeType): boolean {
-  return type === 'Steps' || type === 'Distance';
+  return type === 'Steps';
 }
 
 export const challengeDurationOptions = [7, 14, 30] as const;
@@ -83,10 +85,10 @@ export interface ChallengeMember extends Omit<Person, 'username'> {
   isMe: boolean;
   status: 'invited' | 'accepted' | 'declined';
   // Minutes, days in a row, steps or metres. Null while the result is not
-  // visible, or for Steps and Distance while the member has no saved data.
+  // visible, or for Steps while the member has no saved data.
   result: number | null;
   rank: number | null;
-  // Steps and Distance only: when the member last saved data.
+  // Steps only: when the member last saved data.
   lastSynced: string | null;
 }
 

@@ -4,11 +4,10 @@ import { AdminButton, AdminCard, AdminInput, AdminLayout, AdminModal, AdminText,
 import type { AdminScreenProps } from '../components/admin/AdminComponents';
 import { emptyChallengeForm } from '../models/AdminModel';
 import type { AdminChallenge, ChallengeForm, ChallengeStatus, FormErrors } from '../models/AdminModel';
-import { formatCoordinates } from '../services/supabase/locationService';
 
 const statuses: ChallengeStatus[] = ['Upcoming', 'Active', 'Completed', 'Cancelled'];
-// Form fields typed by the admin (status and coordinates are set by buttons).
-type TextField = 'title' | 'description' | 'goal' | 'unit' | 'rewardPoints' | 'startDate' | 'endDate' | 'locationName';
+// Form fields typed by the admin.
+type TextField = 'title' | 'description' | 'goal' | 'unit' | 'rewardPoints' | 'startDate' | 'endDate';
 
 export default function ManageChallengesScreen(props: AdminScreenProps) {
   const { colors, vm } = props;
@@ -17,8 +16,6 @@ export default function ManageChallengesScreen(props: AdminScreenProps) {
   const [form, setForm] = useState<ChallengeForm>(emptyChallengeForm);
   const [errors, setErrors] = useState<FormErrors>({});
   const [deleting, setDeleting] = useState<AdminChallenge | null>(null);
-  const [locating, setLocating] = useState(false);
-  const [locationMessage, setLocationMessage] = useState('');
   function openForm(challenge?: AdminChallenge) {
     setEditingId(challenge?.id);
     setForm(challenge ? {
@@ -30,12 +27,8 @@ export default function ManageChallengesScreen(props: AdminScreenProps) {
       startDate: challenge.startDate,
       endDate: challenge.endDate,
       status: challenge.status,
-      latitude: challenge.latitude ?? null,
-      longitude: challenge.longitude ?? null,
-      locationName: challenge.locationName ?? '',
     } : { ...emptyChallengeForm });
     setErrors({});
-    setLocationMessage('');
     setFormOpen(true);
   }
   function updateField(field: TextField, value: string) {
@@ -46,40 +39,11 @@ export default function ManageChallengesScreen(props: AdminScreenProps) {
       return remainingErrors;
     });
   }
-  // Device feature: asks for permission, then fills the location from the phone's GPS.
-  async function fillMyLocation() {
-    setLocating(true);
-    setLocationMessage('Finding your location…');
-    const result = await vm.getChallengeLocation();
-    setLocating(false);
-    if (!result.ok) {
-      setLocationMessage(result.message);
-      return;
-    }
-    const { latitude, longitude, locationName } = result.location;
-    setForm(current => ({ ...current, latitude, longitude, locationName }));
-    setErrors(current => {
-      const remainingErrors = { ...current };
-      delete remainingErrors.locationName;
-      return remainingErrors;
-    });
-    setLocationMessage('Location added. You can edit the name below.');
-  }
-  function clearLocation() {
-    setForm(current => ({ ...current, latitude: null, longitude: null, locationName: '' }));
-    setErrors(current => {
-      const remainingErrors = { ...current };
-      delete remainingErrors.locationName;
-      return remainingErrors;
-    });
-    setLocationMessage('Location removed.');
-  }
   function save() {
     const validationErrors = vm.saveChallenge(form, editingId);
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length === 0) setFormOpen(false);
   }
-  const hasLocation = form.latitude !== null && form.longitude !== null;
   return <AdminLayout {...props} screen="Manage Challenges" subtitle="Build goals your community can grow with.">
     <AdminButton colors={colors} title="+ Create Challenge" variant="lime" onPress={() => openForm()} />
     <AdminText colors={colors}>{vm.loading ? 'Loading challenges…' : `${vm.challenges.length} challenges`}</AdminText>
@@ -91,9 +55,6 @@ export default function ManageChallengesScreen(props: AdminScreenProps) {
       <AdminText colors={colors}>Goal: {challenge.goal.toLocaleString()} {challenge.unit}</AdminText>
       <AdminText colors={colors}>Reward: {challenge.rewardPoints} points</AdminText>
       <AdminText colors={colors}>{challenge.startDate} → {challenge.endDate}</AdminText>
-      {challenge.latitude != null && challenge.longitude != null && (
-        <AdminText colors={colors}>📍 {challenge.locationName || formatCoordinates(challenge.latitude, challenge.longitude)}</AdminText>
-      )}
       <View style={styles.actions}>
         <AdminButton colors={colors} title="Edit challenge" onPress={() => openForm(challenge)} />
         <AdminButton colors={colors} title="Delete" variant="secondary" onPress={() => setDeleting(challenge)} />
@@ -108,15 +69,6 @@ export default function ManageChallengesScreen(props: AdminScreenProps) {
       <AdminInput colors={colors} label="Reward points" keyboardType="number-pad" value={form.rewardPoints} error={errors.rewardPoints} onChangeText={value => updateField('rewardPoints', value)} />
       <AdminInput colors={colors} label="Start date (YYYY-MM-DD)" autoCapitalize="none" placeholder="2026-11-01" value={form.startDate} error={errors.startDate} onChangeText={value => updateField('startDate', value)} />
       <AdminInput colors={colors} label="End date (YYYY-MM-DD)" autoCapitalize="none" placeholder="2026-11-30" value={form.endDate} error={errors.endDate} onChangeText={value => updateField('endDate', value)} />
-      <AdminText colors={colors} heading>Location (optional)</AdminText>
-      <AdminText colors={colors}>{hasLocation ? `📍 ${formatCoordinates(form.latitude as number, form.longitude as number)}` : 'No location added.'}</AdminText>
-      <View style={styles.actions}>
-        <AdminButton colors={colors} title={locating ? 'Finding location…' : '📍 Use my location'} onPress={() => { if (!locating) void fillMyLocation(); }} />
-        {hasLocation && <AdminButton colors={colors} title="Remove location" variant="secondary" onPress={clearLocation} />}
-      </View>
-      {locationMessage ? <AdminText colors={colors}>{locationMessage}</AdminText> : null}
-      {hasLocation && <AdminInput colors={colors} label="Location name" placeholder="Zamalek, Cairo" value={form.locationName} error={errors.locationName} onChangeText={value => updateField('locationName', value)} />}
-      {!hasLocation && errors.locationName ? <AdminText colors={colors}>⚠ {errors.locationName}</AdminText> : null}
       <AdminText colors={colors}>Status: {form.status}</AdminText>
       <View style={styles.actions}>{statuses.map(status => <AdminButton key={status} colors={colors} title={`${form.status === status ? '✓ ' : ''}${status}`} variant={form.status === status ? 'primary' : 'secondary'} onPress={() => setForm(current => ({ ...current, status }))} />)}</View>
       {Object.keys(errors).length > 0 && <AdminText colors={colors}>⚠ Please correct the highlighted fields above.</AdminText>}

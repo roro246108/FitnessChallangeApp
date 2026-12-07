@@ -1,0 +1,18 @@
+
+appId: host.exp.exponent
+---
+- launchApp:
+    clearState: true
+- openLink:
+    link: exp://10.0.2.2:8082
+- extendedWaitUntil:
+    visible: "Get Started"
+    timeout: 60000
+- assertVisible: "Get Started"
+- takeScreenshot: onboarding
+- tapOn: "Get Started"
+- extendedWaitUntil:
+    visible: "Welcome Back"
+    timeout: 30000
+- assertVisible: "Welcome Back"
+- takeScreenshot: login-screen

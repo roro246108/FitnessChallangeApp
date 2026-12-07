@@ -1,0 +1,27 @@
+appId: host.exp.exponent
+---
+- launchApp:
+    clearState: false
+- openLink:
+    link: exp://10.0.2.2:8082
+- extendedWaitUntil:
+    visible: "Keep moving, you're doing great!"
+    timeout: 60000
+- tapOn:
+    text: "Challenges"
+    index: 1
+- extendedWaitUntil:
+    visible: "Browse Challenges"
+    timeout: 30000
+- tapOn: "My Challenges"
+- extendedWaitUntil:
+    visible: "My Challenges"
+    timeout: 30000
+- tapOn: "Profile"
+- extendedWaitUntil:
+    visible: "Profile"
+    timeout: 30000
+- tapOn: "Home"
+- extendedWaitUntil:
+    visible: "Keep moving, you're doing great!"
+    timeout: 30000

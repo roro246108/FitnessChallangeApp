@@ -14,10 +14,8 @@ import MyProgressCard from '../components/MyProgressCard';
 import ChallengeStatusCard from '../components/ChallengeStatusCard';
 import CommunityTab from '../components/CommunityTab';
 import FadeInUp from '../components/FadeInUp';
-import ChallengeMap from '../components/ChallengeMap';
 import { RulesCard, WhyJoin } from '../components/RulesCard';
 import { CHALLENGE_TABS, useChallengeViewModel } from '../viewmodels/useChallengeViewModel';
-import useLiveLocationViewModel from '../viewmodels/useLiveLocationViewModel';
 import CalendarEventEditor, { type CalendarEditorValues } from '../components/CalendarEventEditor';
 
 interface Props {
@@ -56,10 +54,6 @@ export default function ChallengeDetailsScreen({
     error: challengeError,
     message,
     refresh: loadChallenge,
-    currentLocation,
-    requestCurrentLocation,
-    locationLoading,
-    locationError,
     calendarRecord,
     calendarBusy,
     calendarError,
@@ -69,7 +63,6 @@ export default function ChallengeDetailsScreen({
   } = useChallengeViewModel(challengeId);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const challengeClosed = challengeStatus === 'cancelled' || challengeStatus === 'completed';
-  const live = useLiveLocationViewModel(resolvedChallengeId, joined && !isCompleted && challengeStatus === 'active');
   const [calendarEditorVisible, setCalendarEditorVisible] = useState(false);
 
   const [scrollY] = useState(() => new Animated.Value(0));
@@ -160,10 +153,6 @@ if (challengeLoading || !c || (challengeError && !resolvedChallengeId)) {
     if (joined) setConfirmWithdraw(true);
     else void toggleJoin();
   };
-  const challengeLocation = c.location && Number.isFinite(c.location.latitude) && Number.isFinite(c.location.longitude)
-    && Math.abs(c.location.latitude) <= 90 && Math.abs(c.location.longitude) <= 180 ? c.location : undefined;
-  const invalidChallengeLocation = !!c.location && !challengeLocation;
-
   const category = c.category;
   return (
     <View style={[styles.root, { backgroundColor: colors.background }]}>
@@ -296,33 +285,8 @@ if (challengeLoading || !c || (challengeError && !resolvedChallengeId)) {
                 <WhyJoin />
               </>
             )}
-            {tab === 'Details' && <>
-              {c.details.map((d) => <InfoRow key={d.title} {...d} />)}
-              <View style={[styles.locationCard, { borderColor: colors.track, backgroundColor: colors.card }]}>
-                <Text style={[styles.locationTitle, { color: colors.text }]}>Challenge location</Text>
-                {challengeLocation ? <Text style={[styles.locationCaption, { color: colors.muted }]}>{challengeLocation.label ?? 'Challenge venue'}</Text> : <Text style={[styles.locationCaption, { color: colors.muted }]}>{invalidChallengeLocation ? 'The challenge has invalid coordinates. The map marker is hidden.' : 'No venue coordinates are available for this challenge yet.'}</Text>}
-                <ChallengeMap
-                  challengeTitle={c.title}
-                  challengeLocation={challengeLocation}
-                  userLocation={currentLocation}
-                  liveLocations={live.locations.map((item) => ({ userId: item.userId, coordinate: item, updatedAt: item.updatedAt }))}
-                />
-                {joined && !isCompleted && <>
-                  <Text style={[styles.locationCaption, { color: colors.muted }]}>Sharing starts only when you choose it. Active locations are visible to joined participants while they remain fresh.</Text>
-                  <Pressable onPress={() => { void (live.sharing ? live.stop() : live.start()); }} disabled={live.busy} style={[styles.locationButton, { backgroundColor: live.sharing ? '#D94A4A' : colors.primary }]}>
-                    {live.busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.locationButtonText}>{live.sharing ? 'Stop live sharing' : 'Start live sharing'}</Text>}
-                  </Pressable>
-                  {live.locations.length > 0 && <Text style={[styles.locationCaption, { color: colors.muted }]}>{live.locations.length} active participant location{live.locations.length === 1 ? '' : 's'} · refreshed automatically</Text>}
-                  {!!live.error && <Pressable onPress={() => { void live.refresh(); }}><Text style={[styles.locationCaption, { color: '#D94A4A' }]}>{live.error} Tap to retry.</Text></Pressable>}
-                  {!!live.message && <Text style={[styles.locationCaption, { color: colors.primary }]}>{live.message}</Text>}
-                </>}
-                <Pressable onPress={() => { void requestCurrentLocation(); }} disabled={locationLoading} style={[styles.locationButton, { backgroundColor: colors.primary }]}>
-                  {locationLoading ? <ActivityIndicator color="#fff" /> : <Text style={styles.locationButtonText}>{currentLocation ? 'Refresh my location' : 'Show my location'}</Text>}
-                </Pressable>
-                {!!locationError && <Text style={[styles.locationCaption, { color: '#D94A4A' }]}>{locationError}</Text>}
-              </View>
-            </>}
-            {tab === 'Rewards' && c.rewards.map((r) => <InfoRow key={r.title} {...r} />)}
+            {tab === 'Details' && c.details.map((d) => <InfoRow key={d.title} {...d} />)}
+                        {tab === 'Rewards' && c.rewards.map((r) => <InfoRow key={r.title} {...r} />)}
               {tab === 'Community' && <CommunityTab challengeId={resolvedChallengeId} />}
           </View>
         </View>
@@ -356,7 +320,6 @@ if (challengeLoading || !c || (challengeError && !resolvedChallengeId)) {
         onCancel={() => setConfirmWithdraw(false)}
         onConfirm={() => {
           setConfirmWithdraw(false);
-          if (live.sharing) void live.stop();
           void toggleJoin();
         }}
       />
@@ -411,11 +374,6 @@ const styles = StyleSheet.create({
   },
   proofText: { fontSize: 15, fontWeight: '800' },
   feedback: { paddingHorizontal: 18, paddingVertical: 8, fontWeight: '700' },
-  locationCard: { borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 18 },
-  locationTitle: { fontSize: 16, fontWeight: '800' },
-  locationCaption: { fontSize: 12, marginTop: 7 },
-  locationButton: { minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 13, marginTop: 12 },
-  locationButtonText: { color: '#fff', fontWeight: '800' },
   block: { marginTop: 18 },
   statsRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
   tabContent: { marginTop: 16 },

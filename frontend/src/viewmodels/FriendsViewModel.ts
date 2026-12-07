@@ -33,7 +33,6 @@ import {
   type CreateChallengeResult,
 } from '../repositories/privateChallengesRepository';
 import { stepService } from '../services/tracking/stepService';
-import useDistanceTrackerViewModel from './DistanceTrackerViewModel';
 
 export type FriendsStatus = 'loading' | 'ready' | 'error';
 
@@ -193,12 +192,6 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
     }
   }, []);
 
-  // Distance is tracked while MoveWell is open; saving reloads the results.
-  const tracker = useDistanceTrackerViewModel(async () => {
-    await fetchAll();
-  });
-  const resetTracker = tracker.reset;
-
   // Reads the iPhone's daily step totals (today and the 6 days before) and
   // saves them, when I am in a Steps challenge. The database counts only the
   // days of each challenge. Nothing happens on Android or the web.
@@ -302,7 +295,6 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
       latestChallenges.current = null;
       lastStepSync.current = 0;
       setStepNote(null);
-      resetTracker();
       setUsername('');
       setSearchQuery('');
       setFriendFilter('All');
@@ -311,7 +303,7 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
     });
 
     return () => data.subscription.unsubscribe();
-  }, [resetTracker]);
+  }, []);
 
   // Runs one change at a time, then loads the saved result from Supabase.
   const runAction = async (
@@ -528,18 +520,6 @@ export default function useFriendsViewModel(_unusedUsername?: string) {
     ).length,
     answerInvitation,
 
-    tracker,
-    // The tracker shows while I am in a running Distance challenge, or while
-    // a session is still open.
-    showDistanceTracker:
-      tracker.status !== 'idle' ||
-      tracker.notice !== null ||
-      (challenges ?? []).some(
-        (challenge) =>
-          challenge.type === 'Distance' &&
-          !challenge.isInvitation &&
-          !challenge.isFinished,
-      ),
   };
 }
 

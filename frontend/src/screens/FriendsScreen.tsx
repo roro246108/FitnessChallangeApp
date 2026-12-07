@@ -32,8 +32,6 @@ import {
   type PrivateChallengeType,
 } from '../models/FriendsModel';
 import {
-  formatDistance,
-  formatElapsed,
   formatLastSynced,
 } from '../models/ActivityTrackingModel';
 
@@ -135,8 +133,6 @@ export default function FriendsScreen({
     stepsUnavailableHere,
     stepNote,
     syncSteps,
-    tracker,
-    showDistanceTracker,
     maxChallengeName,
     durationOptions,
     username,
@@ -269,14 +265,8 @@ export default function FriendsScreen({
       </View>
     ) : null;
 
-  // The line under a running Steps or Distance challenge.
-  const getTrackedNote = (type: PrivateChallengeType): string => {
-    if (type === 'Distance') {
-      return tracker.isSupported
-        ? 'Use the Distance tracker above while MoveWell is open.'
-        : 'Track distance from the MoveWell phone app.';
-    }
-
+  // The line under a running Steps challenge.
+  const getTrackedNote = (): string => {
     if (stepsUnavailableHere) {
       return 'Steps are counted from an iPhone. Android is coming soon.';
     }
@@ -284,157 +274,6 @@ export default function FriendsScreen({
     return (
       stepNote ??
       'Steps sync from this iPhone when you open Friends. Open MoveWell at least once a week so all your steps count.'
-    );
-  };
-
-  const renderTrackerButton = (
-    label: string,
-    onPress: () => void,
-    primary: boolean,
-    disabled = false,
-  ) => (
-    <TouchableOpacity
-      key={label}
-      style={[
-        styles.trackerButton,
-        primary
-          ? { backgroundColor: colors.lime, borderColor: colors.lime }
-          : { backgroundColor: colors.surface, borderColor: colors.border },
-        disabled && styles.disabled,
-      ]}
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled }}
-    >
-      <Text
-        style={[
-          styles.trackerButtonText,
-          { color: primary ? colors.onAccent : colors.text },
-        ]}
-      >
-        {label}
-      </Text>
-    </TouchableOpacity>
-  );
-
-  const renderDistanceTracker = () => {
-    const trackerStatus = tracker.status;
-    const subtitle =
-      trackerStatus === 'tracking'
-        ? tracker.waitingForSignal
-          ? 'Waiting for a good GPS signal…'
-          : 'Tracking · keep MoveWell open'
-        : trackerStatus === 'paused'
-          ? 'Paused'
-          : trackerStatus === 'saving'
-            ? 'Saving…'
-            : 'Counts for all your Distance challenges';
-    const noticeColor =
-      tracker.notice?.type === 'error'
-        ? colors.danger
-        : tracker.notice?.type === 'success'
-          ? colors.success
-          : colors.muted;
-
-    return (
-      <View
-        style={[
-          styles.privateChallengeCard,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
-        <View style={styles.challengeTopRow}>
-          <View
-            style={[styles.challengeIcon, { backgroundColor: colors.purple }]}
-          >
-            <Text style={styles.challengeIconText}>
-              {getChallengeTypeIcon('Distance')}
-            </Text>
-          </View>
-
-          <View style={styles.challengeDetails}>
-            <Text style={[styles.friendName, { color: colors.text }]}>
-              Distance tracker
-            </Text>
-
-            <Text
-              accessibilityLiveRegion="polite"
-              style={[styles.friendActivity, { color: colors.muted }]}
-            >
-              {tracker.isSupported
-                ? subtitle
-                : 'Track distance from the MoveWell phone app.'}
-            </Text>
-          </View>
-        </View>
-
-        {tracker.isSupported ? (
-          <>
-            <View style={styles.trackerStats}>
-              <View
-                style={[styles.trackerStat, { backgroundColor: colors.surface }]}
-              >
-                <Text style={[styles.trackerValue, { color: colors.text }]}>
-                  {formatDistance(tracker.meters)}
-                </Text>
-                <Text style={[styles.friendActivity, { color: colors.muted }]}>
-                  Distance
-                </Text>
-              </View>
-
-              <View
-                style={[styles.trackerStat, { backgroundColor: colors.surface }]}
-              >
-                <Text style={[styles.trackerValue, { color: colors.text }]}>
-                  {formatElapsed(tracker.elapsedSeconds)}
-                </Text>
-                <Text style={[styles.friendActivity, { color: colors.muted }]}>
-                  Time
-                </Text>
-              </View>
-            </View>
-
-            {tracker.notice ? (
-              <Text
-                accessibilityLiveRegion="polite"
-                style={[styles.trackedNote, { color: noticeColor }]}
-              >
-                {tracker.notice.text}
-              </Text>
-            ) : null}
-
-            <View style={styles.trackerButtons}>
-              {trackerStatus === 'idle'
-                ? [renderTrackerButton('Start tracking', () => void tracker.start(), true)]
-                : trackerStatus === 'starting'
-                  ? [renderTrackerButton('Starting…', () => undefined, true, true)]
-                  : trackerStatus === 'saving'
-                    ? [renderTrackerButton('Saving…', () => undefined, true, true)]
-                    : [
-                        trackerStatus === 'tracking'
-                          ? renderTrackerButton('Pause', tracker.pause, false)
-                          : renderTrackerButton('Resume', () => void tracker.resume(), false),
-                        renderTrackerButton('Stop & save', () => void tracker.stopAndSave(), true),
-                      ]}
-            </View>
-
-            {trackerStatus === 'paused' ? (
-              <TouchableOpacity
-                onPress={tracker.discard}
-                style={styles.trackerDiscard}
-                accessibilityRole="button"
-                accessibilityLabel="Discard this session without saving"
-              >
-                <Text style={[styles.friendActivity, { color: colors.danger }]}>
-                  Discard session
-                </Text>
-              </TouchableOpacity>
-            ) : null}
-          </>
-        ) : null}
-      </View>
     );
   };
 
@@ -1629,8 +1468,6 @@ export default function FriendsScreen({
 
             {renderMessage('challenges')}
 
-            {showDistanceTracker ? renderDistanceTracker() : null}
-
             {challenges.length === 0 ? (
               renderEmptyState({
                 icon: '🔒',
@@ -1841,7 +1678,7 @@ export default function FriendsScreen({
                               { color: colors.muted },
                             ]}
                           >
-                            {getTrackedNote(challenge.type)}
+                            {getTrackedNote()}
                           </Text>
                         ) : null}
                       </>
@@ -2886,48 +2723,6 @@ function makeStyles(colors: FriendsPalette) {
       lineHeight: 14,
     },
 
-    trackerStats: {
-      flexDirection: 'row',
-      gap: 8,
-    },
-
-    trackerStat: {
-      flex: 1,
-      borderRadius: 14,
-      paddingVertical: 10,
-      alignItems: 'center',
-    },
-
-    trackerValue: {
-      fontSize: 20,
-      fontWeight: '900',
-    },
-
-    trackerButtons: {
-      flexDirection: 'row',
-      gap: 8,
-    },
-
-    trackerButton: {
-      flex: 1,
-      minHeight: 44,
-      borderRadius: 15,
-      borderWidth: 1,
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingHorizontal: 8,
-    },
-
-    trackerButtonText: {
-      fontSize: 12,
-      fontWeight: '900',
-    },
-
-    trackerDiscard: {
-      alignSelf: 'center',
-      paddingVertical: 4,
-      paddingHorizontal: 8,
-    },
 
     emptyStateCard: {
       alignItems: 'center',

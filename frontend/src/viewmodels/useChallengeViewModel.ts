@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Challenge, ChallengeTab } from '../models/challenge';
 import { challengeRepository, type CloudChallenge } from '../repositories/challengeRepository';
-import { getCurrentLocation } from '../services/locationService';
-import type { MapCoordinate } from '../components/ChallengeMap.types';
 import { normalizeCompletedDays } from '../domain/phase2';
 import { challengeElapsedUtcDays, effectiveChallengeStatus, utcDateKey } from '../domain/challengeDay';
 import { calendarRepository } from '../repositories/calendarRepository';
@@ -17,7 +15,6 @@ function toScreenChallenge(source: CloudChallenge): Challenge {
   const remaining = Math.max(0, endExclusive - now.getTime());
   const rules = source.rules.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const goalLabel = source.goalValue === null ? 'Goal not specified' : `${source.goalValue}${source.goalUnit ? ` ${source.goalUnit}` : ''}`;
-  const validLocation = source.latitude !== null && source.longitude !== null && Number.isFinite(source.latitude) && Number.isFinite(source.longitude) && Math.abs(source.latitude) <= 90 && Math.abs(source.longitude) <= 180;
   return {
     category: source.category, title: source.title, description: source.description,
     imageUrl: source.imageUrl,
@@ -26,9 +23,8 @@ function toScreenChallenge(source: CloudChallenge): Challenge {
     endsIn: { days: Math.floor(remaining / 86400000), hours: Math.floor((remaining % 86400000) / 3600000), minutes: Math.floor((remaining % 3600000) / 60000) },
     elapsedDays: challengeElapsedUtcDays(source.startDate, utcDateKey(now), source.durationDays),
     target: goalLabel, reward: `${source.rewardPoints} pts`, rules: rules.length ? rules : [source.description ?? 'No additional rules provided.'],
-    details: [{ icon: 'calendar-outline', title: 'Duration', subtitle: `${source.durationDays} days` }, { icon: 'speedometer-outline', title: 'Goal', subtitle: goalLabel }, { icon: 'people-outline', title: 'Participants', subtitle: source.participantCount === null ? 'Total unavailable under current privacy policy' : `${source.participantCount} joined` }, ...(source.locationName ? [{ icon: 'location-outline' as const, title: 'Location', subtitle: source.locationName }] : [])],
+    details: [{ icon: 'calendar-outline', title: 'Duration', subtitle: `${source.durationDays} days` }, { icon: 'speedometer-outline', title: 'Goal', subtitle: goalLabel }, { icon: 'people-outline', title: 'Participants', subtitle: source.participantCount === null ? 'Total unavailable under current privacy policy' : `${source.participantCount} joined` }],
     rewards: [{ icon: 'trophy-outline', title: 'Challenge reward', subtitle: `${source.rewardPoints} points` }],
-    ...(validLocation ? { location: { latitude: source.latitude!, longitude: source.longitude!, label: source.locationName ?? undefined } } : {}),
   };
 }
 export function useChallengeViewModel(challengeId?: string) {
@@ -53,7 +49,6 @@ useLayoutEffect(() => {
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [saved, setSaved] = useState(false);
-  const [currentLocation, setCurrentLocation] = useState<MapCoordinate | null>(null); const [locationLoading, setLocationLoading] = useState(false); const [locationError, setLocationError] = useState('');
   const [calendarRecord, setCalendarRecord] = useState<CalendarSyncRecord | null>(null); const [calendarBusy, setCalendarBusy] = useState(false); const [calendarError, setCalendarError] = useState('');
   const refresh = useCallback(async (): Promise<boolean> => {
     const requestId = ++loadRequest.current;
@@ -65,7 +60,7 @@ useLayoutEffect(() => {
       if (requestId !== loadRequest.current) return false;
       const completedDays = normalizeCompletedDays(participation?.completedDays ?? [], source.durationDays);
       if (lastResolvedChallengeId.current && lastResolvedChallengeId.current !== source.id) {
-        setTab('Rules'); setCurrentLocation(null); setLocationError('');
+        setTab('Rules');
       }
       lastResolvedChallengeId.current = source.id;
       const isJoined = participation?.status === 'joined' || participation?.status === 'completed';
@@ -290,32 +285,6 @@ useLayoutEffect(() => {
       setCalendarBusy(false);
     }
   }, [resolvedChallengeId, calendarBusy]);
-  const requestCurrentLocation = useCallback(async () => {
-    const requestKey = key;
-    setLocationLoading(true); setLocationError('');
-try {
-      const location = await getCurrentLocation();
-
-      if (requestKey === activeKey.current) {
-        setCurrentLocation(location);
-      }
-    } catch (e) {
-      console.warn('Current location lookup failed:', e);
-
-      if (requestKey === activeKey.current) {
-        setLocationError(
-          e instanceof Error
-            ? e.message
-            : 'Your current location is unavailable. Check GPS and try again.'
-        );
-      }
-    } finally {
-      if (requestKey === activeKey.current) {
-        setLocationLoading(false);
-      }
-    }
-  }, [key]);
-
   return {
     challenge,
     resolvedChallengeId,
@@ -340,10 +309,6 @@ try {
       setMessage('');
     },
     refresh,
-    currentLocation,
-    requestCurrentLocation,
-    locationLoading,
-    locationError,
     calendarRecord,
     calendarBusy,
     calendarError,

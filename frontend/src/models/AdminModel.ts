@@ -20,10 +20,6 @@ export interface AdminChallenge {
   startDate: string;
   endDate: string;
   status: ChallengeStatus;
-  // Optional place, filled by the "Use my location" button.
-  latitude?: number | null;
-  longitude?: number | null;
-  locationName?: string | null;
 }
 export interface ChallengeForm {
   title: string;
@@ -34,9 +30,6 @@ export interface ChallengeForm {
   startDate: string;
   endDate: string;
   status: ChallengeStatus;
-  latitude: number | null;
-  longitude: number | null;
-  locationName: string;
 }
 export type FormErrors = Partial<Record<keyof ChallengeForm, string>>;
 export interface AdminUser {
@@ -87,7 +80,6 @@ export interface PendingReport {
 export const emptyChallengeForm: ChallengeForm = {
   title: '', description: '', goal: '', unit: '', rewardPoints: '',
   startDate: '', endDate: '', status: 'Upcoming',
-  latitude: null, longitude: null, locationName: '',
 };
 
 function isValidDate(value: string): boolean {
@@ -108,27 +100,7 @@ export function validateChallenge(form: ChallengeForm): FormErrors {
   if (!isValidDate(form.endDate)) errors.endDate = 'Use a real date: YYYY-MM-DD.';
   if (!errors.startDate && !errors.endDate && form.endDate < form.startDate)
     errors.endDate = 'End date must be on or after start date.';
-  const locationError = validateLocation(form.latitude, form.longitude, form.locationName);
-  if (locationError) errors.locationName = locationError;
   return errors;
-}
-// Location is optional. If it is there, both numbers must be real coordinates.
-export function validateLocation(
-  latitude: number | null,
-  longitude: number | null,
-  locationName: string,
-): string | undefined {
-  const name = locationName.trim();
-  if (latitude === null && longitude === null) {
-    return name ? 'Tap "Use my location" to add the place, or clear the name.' : undefined;
-  }
-  if (latitude === null || longitude === null) return 'Location is incomplete. Tap "Use my location" again.';
-  if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90 ||
-      !Number.isFinite(longitude) || longitude < -180 || longitude > 180)
-    return 'Location coordinates are not valid.';
-  if (!name) return 'Enter a name for this location.';
-  if (name.length > 100) return 'Location name must be 100 characters or fewer.';
-  return undefined;
 }
 // "Admin User" -> "AU" (used when there is no profile photo).
 export function getInitials(name: string): string {

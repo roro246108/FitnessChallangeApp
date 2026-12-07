@@ -192,12 +192,13 @@ export default function HomeScreen({
             const start = event.start ? new Date(event.allDay ? `${event.start}T00:00:00` : event.start) : null;
             const dateLabel = start && Number.isFinite(start.getTime()) ? start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Date unavailable';
             const timeLabel = event.allDay ? 'All day' : start && Number.isFinite(start.getTime()) ? start.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '';
+            const typeLabel = event.sourceType === 'workout' ? 'Workout' : event.sourceType === 'challenge' ? 'Challenge' : event.sourceType === 'goal' ? 'Goal' : 'Google Calendar';
             return (
               <View key={event.googleEventId} style={[styles.eventCard, { backgroundColor: colors.card, borderColor: colors.track }]}>
                 <View style={[styles.eventMarker, { backgroundColor: colors.primary }]} />
                 <View style={{ flex: 1 }}>
                   <Text numberOfLines={1} style={[styles.eventTitle, { color: colors.text }]}>{event.title || 'MoveWell event'}</Text>
-                  <Text style={[styles.eventMeta, { color: colors.muted }]}>{dateLabel}{timeLabel ? ` · ${timeLabel}` : ''}</Text>
+                  <Text style={[styles.eventMeta, { color: colors.muted }]}>{typeLabel} · {dateLabel}{timeLabel ? ` · ${timeLabel}` : ''}</Text>
                 </View>
               </View>
             );

@@ -56,15 +56,6 @@ function mapChallenge(
         : `${challenge.participantCount} participants`,
     icon: '🏆',
     popular: false,
-    ...(challenge.latitude !== null && challenge.longitude !== null
-      ? {
-          location: {
-            latitude: challenge.latitude,
-            longitude: challenge.longitude,
-            ...(challenge.locationName ? { label: challenge.locationName } : {}),
-          },
-        }
-      : {}),
   };
 }
 

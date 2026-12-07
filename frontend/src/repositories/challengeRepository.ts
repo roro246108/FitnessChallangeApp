@@ -20,9 +20,6 @@ export type CloudChallenge = {
   startDate: string | null;
   endDate: string | null;
   status: string;
-  latitude: number | null;
-  longitude: number | null;
-  locationName: string | null;
   participantCount: number | null;
 };
 
@@ -51,9 +48,6 @@ export type ChallengeRecord = {
   start_date: string | null;
   end_date: string | null;
   status: string;
-  latitude: number | null;
-  longitude: number | null;
-  location_name: string | null;
   participant_count: number | null;
 };
 
@@ -71,13 +65,10 @@ type ChallengeRow = {
   start_date: string | null;
   end_date: string | null;
   status: string;
-  latitude: number | null;
-  longitude: number | null;
-  location_name: string | null;
 };
 
 const CHALLENGE_COLUMNS =
-  'id, title, description, category, duration_days, goal_value, goal_unit, rules, reward_points, image_url, start_date, end_date, status, latitude, longitude, location_name';
+  'id, title, description, category, duration_days, goal_value, goal_unit, rules, reward_points, image_url, start_date, end_date, status';
 
 const LEGACY_STEP_ID = 'steps-7';
 const LEGACY_STEP_TITLE = '7-Day Step Challenge';
@@ -117,9 +108,6 @@ function mapChallenge(row: ChallengeRow): CloudChallenge {
     startDate: row.start_date,
     endDate: row.end_date,
     status: row.status,
-    latitude: row.latitude === null ? null : Number(row.latitude),
-    longitude: row.longitude === null ? null : Number(row.longitude),
-    locationName: row.location_name,
     participantCount: null,
   };
 }
@@ -570,9 +558,6 @@ export async function getChallengesFromDatabase(): Promise<ChallengeRecord[]> {
     start_date: challenge.startDate,
     end_date: challenge.endDate,
     status: challenge.status,
-    latitude: challenge.latitude,
-    longitude: challenge.longitude,
-    location_name: challenge.locationName,
     participant_count: challenge.participantCount,
   }));
 }

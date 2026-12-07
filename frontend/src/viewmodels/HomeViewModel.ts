@@ -86,7 +86,7 @@ export default function useHomeViewModel() {
       const start = new Date();
       const end = new Date(start);
       end.setDate(end.getDate() + 90);
-      const events = await calendarRepository.listEvents({ timeMin: start.toISOString(), timeMax: end.toISOString(), onlyAppEvents: true });
+      const events = await calendarRepository.listEvents({ timeMin: start.toISOString(), timeMax: end.toISOString() });
       const seen = new Set<string>();
       const todayKey = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
       const upcoming = events.filter((event) => {
