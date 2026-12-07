@@ -1,5 +1,5 @@
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
 import { useTheme } from '../theme/useTheme';
-import { REACTIONS, type Reaction } from '../data/mockCommunity';
+import { REACTIONS, type Reaction } from '../models/CommunityModel';
 import type { PostView } from '../viewmodels/useCommunityViewModel';
 
 interface Props {
@@ -29,8 +29,8 @@ export default function CommunityPostCard({
   const [imgFailed, setImgFailed] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
 
-  const entrance = useRef(new Animated.Value(0)).current;
-  const pressScale = useRef(new Animated.Value(1)).current;
+  const entrance = useState(() => new Animated.Value(0))[0];
+  const pressScale = useState(() => new Animated.Value(1))[0];
 
   useEffect(() => {
     const animation = Animated.parallel([

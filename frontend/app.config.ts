@@ -37,6 +37,14 @@ export default ({ config }: { config: ExpoConfig }): ExpoConfig => {
             'Allow Fitness Challenge to capture workout evidence photos.',
           photosPermission:
             'Allow Fitness Challenge to select workout evidence photos.',
+          microphonePermission: false,
+        },
+      ],
+      [
+        'expo-sensors',
+        {
+          motionPermission:
+            'Allow Fitness Challenge to read your step count for your goals and activity.',
         },
       ],
     ],

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, Animated, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/useTheme';
@@ -22,7 +22,7 @@ interface Props<T extends string> {
 export default function SegmentTabs<T extends string>({ tabs, active, onChange }: Props<T>) {
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
-  const index = useRef(new Animated.Value(Math.max(tabs.indexOf(active), 0))).current;
+  const index = useState(() => new Animated.Value(Math.max(tabs.indexOf(active), 0)))[0];
 
   useEffect(() => {
     Animated.spring(index, {

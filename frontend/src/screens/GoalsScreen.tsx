@@ -7,6 +7,7 @@ import {
   ScrollView,
   StyleSheet,
   StatusBar,
+  Image,
   RefreshControl,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,11 +18,11 @@ import BottomNav from '../components/BottomNav';
 import { useTheme } from '../theme/useTheme';
 import type { Colors } from '../theme/Color';
 
+import ProgressRing from '../components/ProgressRing';
 import ConfirmSheet from '../components/ConfirmSheet';
 import CelebrationModal from '../components/CelebrationModal';
 import GoalItem from '../components/GoalItem';
 import NewGoalModal from '../components/NewGoalModal';
-import CalendarEventCard from '../components/CalendarEventCard';
 import CalendarEventEditor, { type CalendarEditorValues } from '../components/CalendarEventEditor';
 
 import { INK } from '../data/goalMeta';
@@ -47,6 +48,7 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
   const [reminderGoal, setReminderGoal] = useState<Goal | null>(null);
 
   const { data } = vm;
+  const streak = data.streak;
 
   const reminderInitial = useMemo<CalendarEditorValues>(() => {
     if (!reminderGoal) return { title: '', description: '', date: '', startTime: '09:00', durationMinutes: 30 };
@@ -167,11 +169,13 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
     <View
       style={[
         styles.changePill,
-        { backgroundColor: colors.lime },
+        { backgroundColor: data.change !== null && data.change < 0 ? colors.track : colors.lime },
       ]}
     >
-      <Text style={styles.changeText}>
-        ▲ {data.change}% {data.compareLabel}
+      <Text style={[styles.changeText, data.change !== null && data.change < 0 && { color: colors.text }]}>
+        {data.change === null
+          ? `No steps saved ${data.compareLabel.replace('vs ', '')}`
+          : `${data.change >= 0 ? '▲' : '▼'} ${Math.abs(data.change)}% ${data.compareLabel}`}
       </Text>
     </View>
   </View>
@@ -211,6 +215,17 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
     </View>
   </View>
 </View>
+
+{!!vm.statsError && (
+  <Text style={{ color: '#D94A4A', fontSize: 12, fontWeight: '700', marginTop: 10 }}>
+    {vm.statsError}
+  </Text>
+)}
+{!vm.stepsAvailable && (
+  <Text style={[styles.mutedSmall, { marginTop: 10 }]}>
+    Step tracking is not set up in the database yet.
+  </Text>
+)}
 
 {/* Statistics */}
 <View style={styles.statsRow}>
@@ -304,27 +319,28 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
 
       <View>
         <Text style={styles.streakBig}>
-          {STREAK.days} day streak
+          {streak.days} day workout streak
         </Text>
         <Text style={styles.streakSub}>
-          Best streak: {STREAK.best} days
+          Best streak: {streak.best} days
         </Text>
       </View>
     </View>
 
     <TouchableOpacity
       style={styles.calendarButton}
-      onPress={() => onNavigate?.('Activity History')}
+      onPress={() => onNavigate('Record Workout')}
       activeOpacity={0.8}
+      accessibilityRole="button"
     >
       <Feather name="calendar" size={15} color="#FFFFFF" />
-      <Text style={styles.calendarButtonText}>View calendar</Text>
+      <Text style={styles.calendarButtonText}>Workout history</Text>
       <Feather name="chevron-right" size={16} color="#FFFFFF" />
     </TouchableOpacity>
   </View>
 
   <View style={styles.streakDots}>
-    {STREAK.last7.map((done, index) => (
+    {streak.last7.map((done: boolean, index: number) => (
       <View key={index} style={styles.dotCol}>
         <View
           style={[
@@ -339,12 +355,11 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
           {done && <Feather name="check" size={15} color={INK} />}
         </View>
 
-        <Text style={styles.dotLabel}>{STREAK.dayLabels[index]}</Text>
+        <Text style={styles.dotLabel}>{streak.dayLabels[index]}</Text>
       </View>
     ))}
   </View>
 </View>
-        </View>
         {/* Today's goals header */}
         <View style={styles.sectionHeader}>
           <View style={{ flex: 1 }}>
@@ -433,15 +448,8 @@ export default function GoalsScreen({ onBack, onNavigate }: Props) {
   colors={colors}
   disabled={vm.operationBusy}
   onAdd={() => vm.addProgress(goal.id)}
-  onToggle={() => vm.toggleComplete(goal.id)}
   onEdit={() => vm.openEdit(goal)}
   onDelete={() => setPendingDelete(goal)}
-/>
-
-<CalendarEventCard
-  sourceType="goal"
-  sourceId={goal.id}
-  title={goal.title}
 />
 
 <View

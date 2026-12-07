@@ -32,6 +32,8 @@ import {
 import type { CalendarEditorValues } from '../components/CalendarEventEditor';
 
 import { imageRepository } from '../repositories/imageRepository';
+import { goalStatsRepository, type GoalStatsSource } from '../repositories/goalStatsRepository';
+import { computeGoalStats } from '../domain/goalStats';
 
 export type GoalRange = GoalPeriod;
 export type GoalCategory = StoredGoalCategory;
@@ -40,6 +42,7 @@ export { CATEGORY_UNIT, GOAL_FILTERS, MANUAL_PROGRESS_AMOUNT };
 
 export type Goal = StoredGoal;
 export type { NewGoalInput };
+
 const friendly = (error: unknown) => { console.warn('Goal operation failed:', error); return error instanceof Error ? error.message : 'Goals could not be saved. Check your connection and try again.'; };
 function datesFor(period: GoalRange) {
   const start = new Date(); start.setHours(0, 0, 0, 0);
@@ -71,6 +74,13 @@ export default function useMyGoalsViewModel() {
   const [calendarRecords, setCalendarRecords] = useState<Record<string, CalendarSyncRecord | null>>({});
   const [calendarErrors, setCalendarErrors] = useState<Record<string, string>>({});
   const [calendarBusyIds, setCalendarBusyIds] = useState<Record<string, boolean>>({});
+  const [statsSource, setStatsSource] = useState<GoalStatsSource>({ workouts: [], stepsByDay: {}, stepsAvailable: true });
+  const [statsError, setStatsError] = useState('');
+
+  const loadStats = useCallback(async () => {
+    try { setStatsSource(await goalStatsRepository.fetchSource()); setStatsError(''); }
+    catch (e) { console.warn('Goal summary load failed:', e); setStatsError(e instanceof Error ? e.message : 'Your activity summary could not be loaded.'); }
+  }, []);
 
   const loadCalendarRecords = useCallback(async (items: Goal[]) => {
     const results = await Promise.allSettled(items.map((goal) => calendarRepository.getSyncRecord('goal', goal.id)));
@@ -83,8 +93,9 @@ export default function useMyGoalsViewModel() {
       if (active) { setGoals(stored); void loadCalendarRecords(stored); }
     }).catch((e: unknown) => { if (active) setError(friendly(e)); })
       .finally(() => { if (active) { setLoaded(true); setLoading(false); } });
+    void loadStats();
     return () => { active = false; };
-  }, [loadCalendarRecords]);
+  }, [loadCalendarRecords, loadStats]);
 
   useEffect(() => {
     const timer = setInterval(() => setToday(dateKey(new Date())), 60_000);
@@ -103,6 +114,19 @@ export default function useMyGoalsViewModel() {
     startDate: goal.startDate, endDate: goal.endDate, current: goal.current, target: goal.target, today,
   }), [today]);
   const rangeGoals = useMemo(() => goals.filter((g) => g.period === range), [goals, range]);
+  // The user's own Steps goal for the current period, if they set one.
+  const stepsGoal = useMemo(() => {
+    const targets = rangeGoals
+      .filter((g) => g.category === 'Steps' && g.startDate <= today && (!g.endDate || g.endDate >= today))
+      .map((g) => g.target);
+    return targets.length ? Math.max(...targets) : null;
+  }, [rangeGoals, today]);
+  const data = useMemo(
+    // Uses `today` so the summary moves to the new day at midnight.
+    () => computeGoalStats(range, statsSource.workouts, statsSource.stepsByDay, stepsGoal, new Date(`${today}T12:00:00`)),
+    [range, statsSource, stepsGoal, today],
+  );
+  const percent = data.percent;
   const visibleGoals = useMemo(() => filter === 'All'
     ? rangeGoals
     : rangeGoals.filter((goal) => statusFor(goal) === filter.toLowerCase()), [rangeGoals, filter, statusFor]);
@@ -158,12 +182,6 @@ export default function useMyGoalsViewModel() {
     catch (cause) { setCalendarErrors((items) => ({ ...items, [goalId]: cause instanceof Error ? cause.message : 'Goal reminder sync could not be retried.' })); return false; }
     finally { setCalendarBusyIds((items) => ({ ...items, [goalId]: false })); }
   }, [calendarBusyIds]);
-  const validate = (input: NewGoalInput) => {
-    if (!input.title.trim() || input.title.trim().length < 2) return 'Give your goal a name (at least 2 characters).';
-    if (!GOAL_CATEGORIES.includes(input.category) || !GOAL_RANGES.includes(input.period)) return 'Choose a valid goal category and period.';
-    if (!Number.isFinite(input.target) || !Number.isInteger(input.target) || input.target <= 0) return 'Enter a whole target number greater than 0.';
-    return '';
-  };
   const saveGoal = async (input: NewGoalInput) => {
     const invalid = validateGoalInput(input); if (invalid) { setError(invalid); return false; }
     const window = datesFor(input.period);
@@ -183,10 +201,13 @@ export default function useMyGoalsViewModel() {
   const refresh = useCallback(async () => {
     if (operationLock.current) return;
     setRefreshing(true); setError('');
-    try { const stored = await goalRepository.getAll(); setGoals(stored); void loadCalendarRecords(stored); }
+    try {
+      const [stored] = await Promise.all([goalRepository.getAll(), loadStats()]);
+      setGoals(stored); void loadCalendarRecords(stored);
+    }
     catch (e) { setError(friendly(e)); }
     finally { setLoading(false); setRefreshing(false); }
-  }, [loadCalendarRecords]);
+  }, [loadCalendarRecords, loadStats]);
   return {
   range,
     setRange,
@@ -194,13 +215,14 @@ export default function useMyGoalsViewModel() {
     setFilter,
     data,
     percent,
+    stepsAvailable: statsSource.stepsAvailable,
+    statsError,
     visibleGoals,
     goalImageUrls,
     rangeGoalsCount: rangeGoals.length,
     completedCount,
     statusFor,
     addProgress,
-    toggleComplete,
     deleteGoal,
     saveGoal,
     refresh,

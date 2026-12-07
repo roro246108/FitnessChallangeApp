@@ -18,7 +18,6 @@ import BottomNav from '../components/BottomNav';
 import BrowseChallengeCard from '../components/BrowseChallengeCard';
 
 import useBrowseChallengesViewModel, {
-  type ChallengeCategory,
 } from '../viewmodels/BrowseChallengesViewModel';
 
 import type { Colors } from '../theme/Color';

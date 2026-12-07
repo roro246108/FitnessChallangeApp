@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -88,11 +88,11 @@ export default function ChallengeHero({
   const { colors } = useTheme();
   const theme = THEMES[category] || THEMES.Steps;
 
-  const kenBurns = useRef(new Animated.Value(0)).current;
-  const drift = useRef(new Animated.Value(0)).current;
-  const imgOpacity = useRef(new Animated.Value(0)).current;
-  const heartPop = useRef(new Animated.Value(1)).current;
-  const textIn = useRef(new Animated.Value(0)).current;
+  const kenBurns = useState(() => new Animated.Value(0))[0];
+  const drift = useState(() => new Animated.Value(0))[0];
+  const imgOpacity = useState(() => new Animated.Value(0))[0];
+  const heartPop = useState(() => new Animated.Value(1))[0];
+  const textIn = useState(() => new Animated.Value(0))[0];
 
   useEffect(() => {
     const loop = (v: Animated.Value, ms: number) =>

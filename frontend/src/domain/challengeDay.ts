@@ -18,6 +18,18 @@ export function challengeElapsedUtcDays(startDate: string | null, today: string,
   return Math.max(0, Math.min(durationDays, daysSinceStart));
 }
 
+/**
+ * The status the app should act on. The admin sets the stored status, but the dates also count:
+ * an "upcoming" challenge whose start date has arrived is running, and an "active" one whose
+ * end date has passed is over.
+ */
+export function effectiveChallengeStatus(status: string, startDate: string | null, endDate: string | null, today: string = utcDateKey()): string {
+  if (status === 'cancelled' || status === 'completed') return status;
+  if (endDate && endDate < today) return 'completed';
+  if (status === 'upcoming' && startDate && startDate <= today) return 'active';
+  return status;
+}
+
 export function isChallengeDayEligible(startDate: string | null, dayNumber: number, today: string, durationDays: number): boolean {
   return Number.isSafeInteger(dayNumber)
     && dayNumber >= 1

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, Animated, StyleSheet } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { Ionicons, Feather } from '@expo/vector-icons';
@@ -23,20 +23,20 @@ interface Props {
 
 export default function MyProgressCard({ durationDays, elapsedDays, reward, done, canUpdate, onToggle }: Props) {
   const { colors } = useTheme();
-  const total = Math.min(durationDays, 30);
+  const total = Math.max(1, durationDays);
   const today = Math.min(Math.max(elapsedDays, 1), total);
   const count = done.length;
   const pct = Math.round((count / total) * 100);
   const finished = count >= total;
 
   // animate the ring (strokeDashoffset isn't supported by the native driver)
-  const progress = useRef(new Animated.Value(0)).current;
+  const progress = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     Animated.timing(progress, { toValue: pct / 100, duration: 700, useNativeDriver: false }).start();
   }, [pct, progress]);
   const offset = progress.interpolate({ inputRange: [0, 1], outputRange: [CIRC, 0] });
 
-  const days = Array.from({ length: Math.min(total, 10) }, (_, i) => i + 1);
+  const days = Array.from({ length: total }, (_, i) => i + 1);
 
   return (
     <View style={[styles.card, { backgroundColor: colors.card }]}>
@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
   reward: { borderRadius: 16, paddingVertical: 10, paddingHorizontal: 12, alignItems: 'center', minWidth: 84 },
   rewardLabel: { fontSize: 11, marginTop: 4 },
   rewardValue: { fontSize: 14, fontWeight: '800', marginTop: 1 },
-  dots: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 },
+  dots: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 16 },
   dot: { width: 30, height: 30, borderRadius: 15, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   done: { borderRadius: 16, padding: 12, marginTop: 14 },
   doneText: { color: INK, fontWeight: '800', fontSize: 13, textAlign: 'center' },

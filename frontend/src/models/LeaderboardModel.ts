@@ -118,22 +118,21 @@ export function getAchievementIcon(type: string): string {
   return ACHIEVEMENT_ICONS[type] ?? '🎖';
 }
 
-function toLeaderboardUser(
-  user: MockUser,
-  isCurrentUser = false,
-): LeaderboardUser {
-  return {
-    id: user.id,
-    name: user.displayName,
-    username: user.username,
-    initials: user.initials,
-    avatarColor: user.avatarColor,
-    totalPoints: user.points.allTime,
-    pointsByPeriod: toPointsByPeriod(user.points),
-    activeChallengeIds: [...user.activeChallengeIds],
-    streak: user.streak,
-    ...(isCurrentUser && { isCurrentUser: true }),
-  };
+const ACHIEVEMENT_DESCRIPTIONS: Partial<Record<string, (target: number) => string>> = {
+  workouts: (n) => `Complete ${n} workout${n === 1 ? '' : 's'}`,
+  streak: (n) => `Work out ${n} day${n === 1 ? '' : 's'} in a row`,
+  challenges: (n) => `Complete ${n} challenge${n === 1 ? '' : 's'}`,
+  steps: (n) => `Walk ${n.toLocaleString('en-US')} steps`,
+  morning_workouts: (n) => `Complete ${n} morning workout${n === 1 ? '' : 's'}`,
+  workout_types: (n) => `Try ${n} different workout type${n === 1 ? '' : 's'}`,
+  calories: (n) => `Burn ${n.toLocaleString('en-US')} calories`,
+  active_days: (n) => `Be active on ${n} day${n === 1 ? '' : 's'}`,
+};
+
+// Fallback text for achievements that have no description in the database.
+export function describeAchievement(criteria: AchievementCriteria): string {
+  const describe = ACHIEVEMENT_DESCRIPTIONS[criteria.type];
+  return describe && criteria.target > 0 ? describe(criteria.target) : 'Keep training to unlock this achievement.';
 }
 
 // The longest run of days in a row with at least one workout.

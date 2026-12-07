@@ -22,7 +22,7 @@ export default function ManageUsersReportsScreen(props: AdminScreenProps) {
     <AdminInput colors={colors} label="Search users" placeholder="Search name or email" autoCapitalize="none" autoCorrect={false} value={query} onChangeText={setQuery} />
     <View style={styles.filters}>{filters.map(item => <AdminButton key={item} colors={colors} title={`${filter === item ? '✓ ' : ''}${item}`} variant={filter === item ? 'primary' : 'secondary'} onPress={() => setFilter(item)} />)}</View>
     <AdminText colors={colors}>{visibleUsers.length} matching users · {filter}</AdminText>
-    {filter === 'Reported Accounts' && <AdminText colors={colors}>Reviewed reports stay here as sample history. Reviewing does not automatically suspend an account.</AdminText>}
+    {filter === 'Reported Accounts' && <AdminText colors={colors}>Reviewed reports stay here as history. Reviewing does not automatically suspend an account.</AdminText>}
     {!visibleUsers.length && <EmptyState colors={colors} message="No users match this search or filter. Try another name or clear your search." />}
     {visibleUsers.map(summary => {
       const { user, entries, completed, completionRate: rate, reports } = summary;
@@ -46,7 +46,7 @@ export default function ManageUsersReportsScreen(props: AdminScreenProps) {
     })}
     {filter === 'Participation Reports' && <>
       <AdminText colors={colors} heading>Challenge breakdown</AdminText>
-      <AdminText colors={colors}>All sample challenges; user search applies to the member cards above.</AdminText>
+      <AdminText colors={colors}>All challenges; user search applies to the member cards above.</AdminText>
       {!vm.challenges.length && <EmptyState colors={colors} message="Create a challenge to see its participation summary here." />}
       {vm.challengeSummaries.map(challenge => {
         const { entries, completed, completionRate: rate } = challenge;
@@ -67,7 +67,7 @@ export default function ManageUsersReportsScreen(props: AdminScreenProps) {
       </AdminCard>
       {!selectedReport.reviewed && <AdminButton colors={colors} title="Mark as reviewed" onPress={() => { vm.reviewReport(selectedReport.id); setSelectedReport(null); }} />}
     </AdminModal>}
-    {pendingUser && <ConfirmModal colors={colors} title={nextStatus === 'Suspended' ? 'Suspend account?' : 'Activate account?'} message={`Set ${pendingUser.name} (${pendingUser.email}) to ${nextStatus.toLowerCase()}? This changes only the sample account status.`} action={nextStatus === 'Suspended' ? 'Confirm suspension' : 'Confirm activation'} onClose={() => setPendingUser(null)} onConfirm={() => { vm.changeUserStatus(pendingUser.id, nextStatus); setPendingUser(null); }} />}
+    {pendingUser && <ConfirmModal colors={colors} title={nextStatus === 'Suspended' ? 'Suspend account?' : 'Activate account?'} message={`Set ${pendingUser.name} (${pendingUser.email}) to ${nextStatus.toLowerCase()}? This updates the account status in the database.`} action={nextStatus === 'Suspended' ? 'Confirm suspension' : 'Confirm activation'} onClose={() => setPendingUser(null)} onConfirm={() => { vm.changeUserStatus(pendingUser.id, nextStatus); setPendingUser(null); }} />}
   </AdminLayout>;
 }
 const styles = StyleSheet.create({

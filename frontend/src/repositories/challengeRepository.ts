@@ -38,27 +38,6 @@ export type CloudParticipation = {
 };
 
 export type ChallengeRecord = {
-export type ChallengeRecord = {
-  id: string;
-  title: string;
-  description: string;
-  category: string;
-  duration_days: number;
-  goal_value: number;
-  goal_unit: string;
-  rules: string;
-  reward_points: number;
-  image_url: string | null;
-  start_date: string | null;
-  end_date: string | null;
-  status: string;
-  latitude: number | null;
-  longitude: number | null;
-  location_name: string | null;
-  participant_count: number;
-};
-
-type ChallengeRow = {
   id: string;
   title: string;
   description: string;
@@ -77,7 +56,6 @@ type ChallengeRow = {
   location_name: string | null;
   participant_count: number | null;
 };
-
 
 type ChallengeRow = {
   id: string;
@@ -158,8 +136,16 @@ function friendly(error: unknown): Error {
     return error;
   }
 
+  // Supabase errors are plain objects ({ message, details, hint, code }), not Error instances.
+  // Show the real reason so problems like a blocked join can be diagnosed.
+  const detail =
+    error && typeof error === 'object' && 'message' in error && typeof (error as { message: unknown }).message === 'string'
+      ? (error as { message: string }).message
+      : '';
   return new Error(
-    'Challenges could not be loaded or updated. Check your connection and try again.',
+    detail
+      ? `Challenges could not be loaded or updated: ${detail}`
+      : 'Challenges could not be loaded or updated. Check your connection and try again.',
   );
 }
 
@@ -439,11 +425,9 @@ export const challengeRepository = {
       if (existing) {
         const { error } = await supabase
           .from('challenge_participants')
-          .update({
-            status: 'joined',
-            joined_at: new Date().toISOString(),
-            completed_at: null,
-          })
+          // Rejoining may only change the status: the database treats joined_at,
+          // progress and completed_at as server-controlled and rejects edits to them.
+          .update({ status: 'joined' })
           .eq('id', existing.id)
           .eq('user_id', uid);
 

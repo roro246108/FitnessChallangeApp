@@ -8,9 +8,10 @@ const USER_STATUS_DB: Record<AdminUser['status'], string> = {
   Suspended: 'Suspended',
 };
 const CHALLENGE_STATUS_DB: Record<ChallengeStatus, string> = {
-  Draft: 'upcoming',
+  Upcoming: 'upcoming',
   Active: 'active',
   Completed: 'completed',
+  Cancelled: 'cancelled',
 };
 const REPORT_PENDING_DB = 'pending';
 const REPORT_REVIEWED_DB = 'reviewed';
@@ -72,7 +73,7 @@ function toChallenge(row: ChallengeRow): AdminChallenge {
     rewardPoints: row.reward_points,
     startDate: row.start_date,
     endDate: row.end_date,
-    status: fromDb(CHALLENGE_STATUS_DB, row.status, 'Draft'),
+    status: fromDb(CHALLENGE_STATUS_DB, row.status, 'Upcoming'),
     latitude: row.latitude,
     longitude: row.longitude,
     locationName: row.location_name,

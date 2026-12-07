@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, Modal, Animated, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../theme/useTheme';
@@ -25,11 +25,13 @@ export default function ConfirmSheet({
 }: Props) {
   const { colors } = useTheme();
   const [mounted, setMounted] = useState(visible);
-  const anim = useRef(new Animated.Value(0)).current;
+  const anim = useState(() => new Animated.Value(0))[0];
+
+  // Show the sheet as soon as it becomes visible (state adjusted during render).
+  if (visible && !mounted) setMounted(true);
 
   useEffect(() => {
     if (visible) {
-      setMounted(true);
       Animated.spring(anim, { toValue: 1, useNativeDriver: NATIVE, friction: 9, tension: 70 }).start();
     } else {
       Animated.timing(anim, { toValue: 0, duration: 180, useNativeDriver: NATIVE }).start(

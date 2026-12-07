@@ -769,7 +769,8 @@ const OWNERSHIP_CHECKS: Record<SourceType, ((userId: string, sourceId: string) =
       .select('id')
       .eq('challenge_id', sourceId)
       .eq('user_id', userId)
-      .in('status', ['active', 'completed'])
+      // Participant statuses are 'joined' | 'completed' | 'withdrawn' ('active' is a challenge status).
+      .in('status', ['joined', 'completed'])
       .limit(1)
       .maybeSingle();
     if (error) {

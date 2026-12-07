@@ -12,7 +12,7 @@ import { Feather } from '@expo/vector-icons';
 import type { Colors } from '../theme/Color';
 import type { Goal } from '../viewmodels/useMyGoalsViewModel';
 import { MANUAL_PROGRESS_AMOUNT } from '../viewmodels/useMyGoalsViewModel';
-import { CATEGORY_IMAGE, INK } from '../data/goalMeta';
+import { CATEGORY_ICON, INK } from '../data/goalMeta';
 import type { GoalDateState } from '../domain/goals';
 
 interface Props {

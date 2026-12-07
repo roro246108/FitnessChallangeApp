@@ -2,7 +2,7 @@
 export type AdminScreen = 'Admin Dashboard' | 'Manage Challenges' | 'Manage Users & Reports';
 // The drawer can also send the admin back to the team's Home screen.
 export type AdminDestination = AdminScreen | 'Home';
-export type ChallengeStatus = 'Draft' | 'Active' | 'Completed';
+export type ChallengeStatus = 'Upcoming' | 'Active' | 'Completed' | 'Cancelled';
 export type UserFilter = 'All Users' | 'Reported Accounts' | 'Participation Reports';
 // The signed-in admin shown as a profile picture.
 export interface AdminProfile {
@@ -86,7 +86,7 @@ export interface PendingReport {
 }
 export const emptyChallengeForm: ChallengeForm = {
   title: '', description: '', goal: '', unit: '', rewardPoints: '',
-  startDate: '', endDate: '', status: 'Draft',
+  startDate: '', endDate: '', status: 'Upcoming',
   latitude: null, longitude: null, locationName: '',
 };
 

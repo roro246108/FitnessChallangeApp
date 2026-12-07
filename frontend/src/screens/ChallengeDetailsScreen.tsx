@@ -11,13 +11,13 @@ import SegmentTabs from '../components/SegmentTabs';
 import InfoRow from '../components/InfoRow';
 import ConfirmSheet from '../components/ConfirmSheet';
 import MyProgressCard from '../components/MyProgressCard';
+import ChallengeStatusCard from '../components/ChallengeStatusCard';
 import CommunityTab from '../components/CommunityTab';
 import FadeInUp from '../components/FadeInUp';
 import ChallengeMap from '../components/ChallengeMap';
 import { RulesCard, WhyJoin } from '../components/RulesCard';
 import { CHALLENGE_TABS, useChallengeViewModel } from '../viewmodels/useChallengeViewModel';
 import useLiveLocationViewModel from '../viewmodels/useLiveLocationViewModel';
-import CalendarEventCard from '../components/CalendarEventCard';
 import CalendarEventEditor, { type CalendarEditorValues } from '../components/CalendarEventEditor';
 
 interface Props {
@@ -36,38 +36,40 @@ export default function ChallengeDetailsScreen({
   onSubmitProof,
 }: Props) {
   const { colors } = useTheme();
-const {
-  challenge: c,
-  resolvedChallengeId,
-  challengeStatus,
-  joined,
-  isCompleted,
-  toggleJoin,
-  saved,
-  toggleSaved,
-  tab,
-  setTab,
-  days,
-  toggleDay,
-  ready,
-  loading: challengeLoading,
-  busy,
-  error: challengeError,
-  message,
-  refresh: loadChallenge,
-  currentLocation,
-  requestCurrentLocation,
-  locationLoading,
-  locationError,
-} = useChallengeViewModel(/* keep your existing arguments here */);
-  useChallengeViewModel(challengeId);
+  const {
+    challenge: c,
+    resolvedChallengeId,
+    challengeStatus,
+    participantStatus,
+    joined,
+    isCompleted,
+    toggleJoin,
+    saved,
+    toggleSaved,
+    tab,
+    setTab,
+    days,
+    toggleDay,
+    ready,
+    loading: challengeLoading,
+    busy,
+    error: challengeError,
+    message,
+    refresh: loadChallenge,
+    currentLocation,
+    requestCurrentLocation,
+    locationLoading,
+    locationError,
+    calendarRecord,
+    calendarBusy,
+    calendarError,
+    saveCalendarEvent,
+    deleteCalendarEvent,
+    retryCalendarEvent,
+  } = useChallengeViewModel(challengeId);
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const challengeClosed = challengeStatus === 'cancelled' || challengeStatus === 'completed';
   const live = useLiveLocationViewModel(resolvedChallengeId, joined && !isCompleted && challengeStatus === 'active');
-
-  const { challenge: c, resolvedChallengeId, joined, isCompleted, toggleJoin, saved, toggleSaved, tab, setTab, days, toggleDay, ready, loading: challengeLoading, busy, error: challengeError, message, refresh: loadChallenge, currentLocation, requestCurrentLocation, locationLoading, locationError, calendarRecord, calendarBusy, calendarError, saveCalendarEvent, deleteCalendarEvent, retryCalendarEvent } =
-    useChallengeViewModel(challengeId);
-  const [confirmWithdraw, setConfirmWithdraw] = useState(false);
   const [calendarEditorVisible, setCalendarEditorVisible] = useState(false);
 
   const [scrollY] = useState(() => new Animated.Value(0));
@@ -80,6 +82,7 @@ const {
     Animated.spring(joinScale, { toValue: v, useNativeDriver: NATIVE, speed: 40 }).start();
 
 const calendarInitial = useMemo<CalendarEditorValues>(() => {
+  if (!c) return { title: '', description: '', date: new Date().toISOString().slice(0, 10), startTime: '09:00', durationMinutes: 60 };
   const existing = calendarRecord?.event;
   const start = existing?.startDateTime;
   const end = existing?.endDateTime;
@@ -233,6 +236,7 @@ if (challengeLoading || !c || (challengeError && !resolvedChallengeId)) {
                 <Text style={[styles.proofText, { color: colors.primary }]}>Submit today&apos;s proof</Text>
               </Pressable>
             )}
+            <ChallengeStatusCard challengeStatus={challengeStatus} participantStatus={participantStatus} isCompleted={isCompleted} />
           </FadeInUp>
 
           {joined && !challengeClosed && (
@@ -317,7 +321,6 @@ if (challengeLoading || !c || (challengeError && !resolvedChallengeId)) {
                 </Pressable>
                 {!!locationError && <Text style={[styles.locationCaption, { color: '#D94A4A' }]}>{locationError}</Text>}
               </View>
-              <CalendarEventCard sourceType="challenge" sourceId={resolvedChallengeId} title={c.title} />
             </>}
             {tab === 'Rewards' && c.rewards.map((r) => <InfoRow key={r.title} {...r} />)}
               {tab === 'Community' && <CommunityTab challengeId={resolvedChallengeId} />}

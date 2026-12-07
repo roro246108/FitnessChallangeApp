@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, ReactNode } from 'react';
+import React, { useEffect, ReactNode, useState } from 'react';
 import { Animated, StyleProp, ViewStyle } from 'react-native';
 import { NATIVE } from '../theme/motion';
 
@@ -9,7 +9,7 @@ interface Props {
 }
 
 export default function FadeInUp({ children, delay = 0, style }: Props) {
-  const v = useRef(new Animated.Value(0)).current;
+  const v = useState(() => new Animated.Value(0))[0];
 
   useEffect(() => {
     Animated.timing(v, { toValue: 1, duration: 500, delay, useNativeDriver: NATIVE }).start();

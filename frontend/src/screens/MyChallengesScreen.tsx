@@ -17,7 +17,6 @@ import BrandHeader from '../components/BrandHeader';
 import BottomNav from '../components/BottomNav';
 import { getValidChallengeImageUrl } from '../data/challengeImages';
 import { useTheme } from '../theme/useTheme';
-import CalendarEventCard from '../components/CalendarEventCard';
 import useMyChallengesViewModel, {
   type JoinedChallenge,
   type MyChallengeFilter,
@@ -234,9 +233,7 @@ export default function MyChallengesScreen({
   </Text>
 </Pressable>
 
-{!item.isCompleted && item.state === 'active' && (
-  // Keep the existing Active Challenge JSX here unchanged
-)}
+          {!item.isCompleted && item.state === 'active' && (
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Upload evidence for ${item.title}`}
@@ -306,7 +303,6 @@ export default function MyChallengesScreen({
           </Pressable>
         </View>
       </View>
-      <CalendarEventCard sourceType="challenge" sourceId={item.id} title={item.title} />
     </View>
   );
 

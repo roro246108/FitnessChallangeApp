@@ -6,7 +6,7 @@ import { emptyChallengeForm } from '../models/AdminModel';
 import type { AdminChallenge, ChallengeForm, ChallengeStatus, FormErrors } from '../models/AdminModel';
 import { formatCoordinates } from '../services/supabase/locationService';
 
-const statuses: ChallengeStatus[] = ['Draft', 'Active', 'Completed'];
+const statuses: ChallengeStatus[] = ['Upcoming', 'Active', 'Completed', 'Cancelled'];
 // Form fields typed by the admin (status and coordinates are set by buttons).
 type TextField = 'title' | 'description' | 'goal' | 'unit' | 'rewardPoints' | 'startDate' | 'endDate' | 'locationName';
 
@@ -47,7 +47,7 @@ export default function ManageChallengesScreen(props: AdminScreenProps) {
     });
   }
   // Device feature: asks for permission, then fills the location from the phone's GPS.
-  async function useMyLocation() {
+  async function fillMyLocation() {
     setLocating(true);
     setLocationMessage('Finding your location…');
     const result = await vm.getChallengeLocation();
@@ -111,7 +111,7 @@ export default function ManageChallengesScreen(props: AdminScreenProps) {
       <AdminText colors={colors} heading>Location (optional)</AdminText>
       <AdminText colors={colors}>{hasLocation ? `📍 ${formatCoordinates(form.latitude as number, form.longitude as number)}` : 'No location added.'}</AdminText>
       <View style={styles.actions}>
-        <AdminButton colors={colors} title={locating ? 'Finding location…' : '📍 Use my location'} onPress={() => { if (!locating) void useMyLocation(); }} />
+        <AdminButton colors={colors} title={locating ? 'Finding location…' : '📍 Use my location'} onPress={() => { if (!locating) void fillMyLocation(); }} />
         {hasLocation && <AdminButton colors={colors} title="Remove location" variant="secondary" onPress={clearLocation} />}
       </View>
       {locationMessage ? <AdminText colors={colors}>{locationMessage}</AdminText> : null}

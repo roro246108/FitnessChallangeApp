@@ -2,6 +2,8 @@ import type { ActivityData, Challenge } from '../models/ActivityModel';
 import { getTodayDate } from '../models/WorkoutModel';
 import { challengeRepository } from './challengeRepository';
 import { workoutRepository } from './workoutRepository';
+import { fetchStepsByDay } from './goalStatsRepository';
+import { supabase } from '../services/supabase/supabaseClient';
 
 const DEFAULT_STEPS_GOAL = 10_000;
 const DEFAULT_CALORIES_GOAL = 500;
@@ -71,12 +73,16 @@ export const dashboardRepository = {
     activity: ActivityData;
     challenges: Challenge[];
   }> {
-    const [workouts, participations] = await Promise.all([
+    const today = getTodayDate();
+    const { data: auth } = await supabase.auth.getUser();
+    const [workouts, participations, steps] = await Promise.all([
       workoutRepository.fetchWorkouts(),
       challengeRepository.getMyChallenges(),
+      auth.user
+        ? fetchStepsByDay(auth.user.id, today, today).catch(() => ({ stepsByDay: {} as Record<string, number>, available: false }))
+        : Promise.resolve({ stepsByDay: {} as Record<string, number>, available: false }),
     ]);
 
-    const today = getTodayDate();
     const weekStart = startOfWeek(today);
     const todayWorkouts = workouts.filter((workout) => workout.date === today);
     const weeklyWorkouts = workouts.filter(
@@ -86,8 +92,8 @@ export const dashboardRepository = {
     const latestTodayWorkout = todayWorkouts[0];
 
     const activity: ActivityData = {
-      // Step totals require a device or health-data integration; do not show mock data.
-      steps: 0,
+      // Today's steps saved from the phone's step counter (daily_activity).
+      steps: steps.stepsByDay[today] ?? 0,
       stepsGoal: DEFAULT_STEPS_GOAL,
       calories: todayWorkouts.reduce((total, workout) => total + workout.calories, 0),
       caloriesGoal: DEFAULT_CALORIES_GOAL,

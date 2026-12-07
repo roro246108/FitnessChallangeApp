@@ -63,7 +63,7 @@ function preferenceKey(preferences: FitnessPreferences): string {
   ].join('::');
 }
 
-// App.tsx still passes Home's sample activity here. It is ignored: everything
+// App.tsx passes Home's activity here. It is ignored: everything
 // on Profile comes from Supabase.
 export default function useProfileViewModel(_unusedActivity?: unknown) {
   const [status, setStatus] = useState<ProfileStatus>('loading');

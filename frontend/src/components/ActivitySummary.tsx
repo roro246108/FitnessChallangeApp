@@ -50,7 +50,7 @@ export default function ActivitySummary({
         <Text style={styles.headingIcon}>▦</Text>
 
         <Text style={[styles.heading, { color: colors.text }]}>
-          Today's Activity
+          Today&apos;s Activity
         </Text>
       </View>
 

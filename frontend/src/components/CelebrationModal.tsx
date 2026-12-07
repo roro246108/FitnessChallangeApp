@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TouchableOpacity, Modal, Animated, StyleSheet } from 'react-native';
 import { useTheme } from '../theme/useTheme';
 import type { Goal } from '../viewmodels/useMyGoalsViewModel';
@@ -10,7 +10,7 @@ interface Props {
 
 export default function CelebrationModal({ goal, onClose }: Props) {
   const { colors } = useTheme();
-  const scale = useRef(new Animated.Value(0.6)).current;
+  const scale = useState(() => new Animated.Value(0.6))[0];
 
   useEffect(() => {
     if (goal) {

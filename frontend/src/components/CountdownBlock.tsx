@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, Animated, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Svg, { Polygon, Line } from 'react-native-svg';
@@ -50,7 +50,7 @@ export default function CountdownBlock({ days, hours, minutes, elapsedDays, dura
       ? "You're halfway there!"
       : 'Great start, keep going!';
 
-  const pulse = useRef(new Animated.Value(0)).current;
+  const pulse = useState(() => new Animated.Value(0))[0];
   useEffect(() => {
     const a = Animated.loop(
       Animated.sequence([

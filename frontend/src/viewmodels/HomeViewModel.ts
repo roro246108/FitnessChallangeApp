@@ -3,6 +3,7 @@ import { AppState } from 'react-native';
 import type { ActivityData, Challenge } from '../models/ActivityModel';
 import { getTodayDate, type Workout } from '../models/WorkoutModel';
 import { challengeRepository } from '../repositories/challengeRepository';
+import { effectiveChallengeStatus } from '../domain/challengeDay';
 import { workoutRepository } from '../repositories/workoutRepository';
 import { calendarRepository } from '../repositories/calendarRepository';
 import type { CalendarEvent } from '../models/CalendarEventModel';
@@ -121,8 +122,11 @@ export default function useHomeViewModel() {
     if (challengeResult.status === 'fulfilled') {
       const today = getTodayDate();
       setChallenges(challengeResult.value
-        .filter((item) => item.status === 'active')
-        .map(({ challenge, completedDays, progress }) => {
+        // item.status is the USER's status in the challenge ('joined' | 'completed' | 'withdrawn');
+        // the challenge itself must still be running (not ended or cancelled).
+        .filter((item) => item.status === 'joined'
+          && !['completed', 'cancelled'].includes(effectiveChallengeStatus(item.challenge.status, item.challenge.startDate, item.challenge.endDate)))
+        .map(({ challenge, completedDays }) => {
           const totalDays = Math.max(1, challenge.durationDays);
           const start = challenge.startDate ? new Date(`${challenge.startDate}T12:00:00`) : null;
           const elapsedDays = start ? Math.max(1, Math.floor((new Date(`${today}T12:00:00`).getTime() - start.getTime()) / 86400000) + 1) : Math.max(1, completedDays.length);
@@ -135,9 +139,10 @@ export default function useHomeViewModel() {
             duration: totalDays,
             day: Math.min(totalDays, elapsedDays),
             totalDays,
-            progress: Math.min(100, Math.max(0, Math.round(progress / totalDays * 100))),
+            // Same calculation as the challenge page: ticked days / total days.
+            progress: Math.min(100, Math.max(0, Math.round(completedDays.length / totalDays * 100))),
             reward: challenge.rewardPoints,
-            participants: String(challenge.participantCount),
+            participants: challenge.participantCount === null ? 'Participant total unavailable' : `${challenge.participantCount} participants`,
             icon: '🏆',
             popular: false,
           };

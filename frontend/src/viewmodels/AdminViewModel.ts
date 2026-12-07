@@ -48,7 +48,7 @@ export default function useAdminViewModel(enabled = true) {
   }, []);
 
   useEffect(() => {
-    if (enabled) void refresh();
+    if (enabled) void Promise.resolve().then(refresh);
   }, [enabled, refresh]);
 
   function saveChallenge(form: ChallengeForm, id?: string): FormErrors {

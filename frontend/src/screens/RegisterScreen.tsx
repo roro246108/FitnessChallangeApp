@@ -10,7 +10,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   StatusBar,
-  ActivityIndicator,
 } from 'react-native';
 
 import BrandHeader from '../components/BrandHeader';
